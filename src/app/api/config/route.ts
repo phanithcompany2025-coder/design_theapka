@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import defaultData from "@/config/wedding-data.json";
+import { requireAdminSession } from "@/lib/auth";
 
 const configPath = path.join(process.cwd(), "src", "config", "wedding-data.json");
 
@@ -22,6 +23,10 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const session = await requireAdminSession();
+  if (!session) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const updated = await req.json();
     fs.writeFileSync(configPath, JSON.stringify(updated, null, 2), "utf8");

@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# security secrets & local auth store
+src/config/auth-users.json
+src/config/security-secret.json
+src/config/audit-log.json

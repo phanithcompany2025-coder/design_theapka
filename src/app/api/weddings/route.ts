@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import defaultWeddings from "@/config/weddings.json";
+import { requireAdminSession } from "@/lib/auth";
 
 const weddingsFilePath = path.join(process.cwd(), "src", "config", "weddings.json");
 const activeWeddingFilePath = path.join(process.cwd(), "src", "config", "wedding-data.json");
@@ -36,6 +37,10 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const session = await requireAdminSession();
+  if (!session) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const body = await req.json();
     const { action, wedding, slug, setActive } = body;

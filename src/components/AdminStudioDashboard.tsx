@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard,
@@ -45,6 +46,10 @@ import {
   BatteryCharging,
   Signal,
   ShieldCheck,
+  LogOut,
+  KeyRound,
+  Lock,
+  Activity,
 } from "lucide-react";
 import defaultWeddingData from "@/config/wedding-data.json";
 import defaultWeddings from "@/config/weddings.json";
@@ -101,7 +106,8 @@ type SectionKey =
   | "programme"
   | "gift"
   | "links"
-  | "rsvps";
+  | "rsvps"
+  | "security";
 
 function RadialRing({
   percent,
@@ -191,9 +197,26 @@ function LuxuryToggle({
 }
 
 export default function AdminStudioDashboard() {
+  const router = useRouter();
   const initialActive =
     (defaultWeddings as WeddingRecord[]).find((w) => w.active) ||
     (defaultWeddings as WeddingRecord[])[0];
+
+  const [authUser, setAuthUser] = useState<{
+    username: string;
+    displayName: string;
+    role: string;
+    expiresAt?: string;
+  } | null>(null);
+  const [auditLog, setAuditLog] = useState<
+    Array<{ id: string; event: string; username: string; ip: string; detail: string; timestamp: string }>
+  >([]);
+  const [currentPwd, setCurrentPwd] = useState("");
+  const [newPwd, setNewPwd] = useState("");
+  const [confirmPwd, setConfirmPwd] = useState("");
+  const [newUsernameInput, setNewUsernameInput] = useState("");
+  const [pwdUpdating, setPwdUpdating] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [weddings, setWeddings] = useState<WeddingRecord[]>(defaultWeddings as WeddingRecord[]);
   const [selectedSlug, setSelectedSlug] = useState<string>(initialActive?.slug || "vibol-thida");
@@ -276,6 +299,17 @@ export default function AdminStudioDashboard() {
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) setGuests(data);
+      })
+      .catch(() => {});
+
+    fetch("/api/auth/me")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.authenticated && data.user) {
+          setAuthUser(data.user);
+          setNewUsernameInput(data.user.username);
+          if (Array.isArray(data.auditLog)) setAuditLog(data.auditLog);
+        }
       })
       .catch(() => {});
   }, []);
@@ -557,6 +591,65 @@ export default function AdminStudioDashboard() {
     }
   };
 
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {}
+    router.push("/login");
+    router.refresh();
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPwdFeedback(null);
+    if (newPwd !== confirmPwd) {
+      setPwdFeedback({ ok: false, text: "ពាក្យសម្ងាត់ថ្មីទាំងពីរមិនដូចគ្នាទេ (Passwords do not match)" });
+      return;
+    }
+    setPwdUpdating(true);
+    try {
+      const res = await fetch("/api/auth/change-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: currentPwd,
+          newPassword: newPwd,
+          newUsername: newUsernameInput.trim(),
+        }),
+      });
+      const result = await res.json();
+      if (res.ok && result.success) {
+        setPwdFeedback({ ok: true, text: result.message || "បានប្តូរពាក្យសម្ងាត់ជោគជ័យ!" });
+        setCurrentPwd("");
+        setNewPwd("");
+        setConfirmPwd("");
+        if (result.user) setAuthUser(result.user);
+        // Refresh audit log
+        fetch("/api/auth/me")
+          .then((r) => r.json())
+          .then((d) => {
+            if (Array.isArray(d?.auditLog)) setAuditLog(d.auditLog);
+          })
+          .catch(() => {});
+      } else {
+        setPwdFeedback({ ok: false, text: result.error || "បរាជ័យក្នុងការប្តូរពាក្យសម្ងាត់" });
+      }
+    } catch {
+      setPwdFeedback({ ok: false, text: "មានបញ្ហាការតភ្ជាប់" });
+    } finally {
+      setPwdUpdating(false);
+    }
+  };
+
+  const passwordStrengthScore = useMemo(() => {
+    let score = 0;
+    if (newPwd.length >= 8) score++;
+    if (/[A-Z]/.test(newPwd) && /[a-z]/.test(newPwd)) score++;
+    if (/[0-9]/.test(newPwd)) score++;
+    if (/[^A-Za-z0-9]/.test(newPwd)) score++;
+    return score;
+  }, [newPwd]);
+
   // Metrics & Readiness Score
   const eventGuests = useMemo(
     () => guests.filter((g) => !g.weddingSlug || g.weddingSlug === selectedSlug),
@@ -638,6 +731,12 @@ export default function AdminStudioDashboard() {
       items: [
         { id: "links", label: "គ្រប់គ្រង Link ភ្ញៀវ", sub: "Personalized Links", icon: Link2, badge: metrics.totalGuests },
         { id: "rsvps", label: "ការឆ្លើយតប & ជូនពរ", sub: "RSVPs & Wishes", icon: MessageSquareHeart, badge: metrics.totalRsvps },
+      ],
+    },
+    {
+      title: "SYSTEM SECURITY",
+      items: [
+        { id: "security", label: "សុវត្ថិភាព & គណនី", sub: "Password & Audit Log", icon: ShieldCheck },
       ],
     },
   ];
@@ -793,6 +892,18 @@ export default function AdminStudioDashboard() {
           <ExternalLink className="w-3.5 h-3.5" />
           <span>បើកធៀបការភ្ញៀវ</span>
         </a>
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl bg-rose-950/35 hover:bg-rose-950/60 border border-rose-500/25 text-xs font-semibold text-rose-200 transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <LogOut className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+            <span className="truncate">ចាកចេញ ({authUser?.username || "admin"})</span>
+          </span>
+          <Lock className="w-3 h-3 text-rose-400/70 shrink-0" />
+        </button>
       </div>
     </div>
   );
@@ -2253,6 +2364,202 @@ export default function AdminStudioDashboard() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {/* =========================================================
+                  SECTION 10: SECURITY, PASSWORD & AUDIT LOG
+                 ========================================================= */}
+              {activeSection === "security" && (
+                <motion.div
+                  key="security"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.3 }}
+                  className="space-y-6"
+                >
+                  {/* Active Security Shield Status */}
+                  <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-br from-emerald-950/35 via-[#12170a] to-[#0c1006] p-6 sm:p-7 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-300">
+                          <ShieldCheck className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <h2 className="font-moul text-lg text-[#f7e4a8]">សុវត្ថិភាពប្រព័ន្ធកម្រិតខ្ពស់</h2>
+                          <p className="text-xs text-[#9fa778] mt-0.5">
+                            គណនីកំពុងប្រើប្រាស់៖{" "}
+                            <strong className="text-emerald-300">{authUser?.username || "admin"}</strong> ({authUser?.role || "superadmin"})
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 border border-rose-500/40 text-xs font-bold text-rose-200 cursor-pointer"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        <span>ចាកចេញពីប្រព័ន្ធ (Sign Out)</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      {[
+                        { label: "Password Hash", val: "Scrypt + Salt" },
+                        { label: "Session Token", val: "HMAC-SHA256" },
+                        { label: "Cookie Policy", val: "HttpOnly · Lax" },
+                        { label: "Brute-Force Guard", val: "5 Tries / 15m Lock" },
+                      ].map((item, i) => (
+                        <div key={i} className="rounded-2xl bg-[#0c1006]/85 border border-white/[0.07] p-3.5">
+                          <p className="text-[10px] uppercase tracking-wider text-[#7c845b]">{item.label}</p>
+                          <p className="text-xs font-bold text-emerald-300 mt-1 flex items-center gap-1.5">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> {item.val}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Change Password Form */}
+                  <form
+                    onSubmit={handleChangePassword}
+                    className="rounded-3xl border border-white/[0.08] bg-[#12170a]/95 p-6 sm:p-7 space-y-4"
+                  >
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="w-4 h-4 text-[#d9b15a]" />
+                      <h3 className="font-moul text-base text-[#f7e4a8]">ផ្លាស់ប្តូរពាក្យសម្ងាត់អ្នកគ្រប់គ្រង</h3>
+                    </div>
+
+                    {pwdFeedback && (
+                      <div
+                        className={`rounded-xl border px-4 py-3 text-xs font-medium ${
+                          pwdFeedback.ok
+                            ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-200"
+                            : "bg-rose-950/50 border-rose-500/40 text-rose-200"
+                        }`}
+                      >
+                        {pwdFeedback.text}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-[11px] text-[#9fa778] mb-1">ឈ្មោះគណនី (Username)</label>
+                        <input
+                          type="text"
+                          value={newUsernameInput}
+                          onChange={(e) => setNewUsernameInput(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c1006] border border-white/[0.1] text-sm text-white"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[#9fa778] mb-1">ពាក្យសម្ងាត់បច្ចុប្បន្ន *</label>
+                        <input
+                          type="password"
+                          value={currentPwd}
+                          onChange={(e) => setCurrentPwd(e.target.value)}
+                          placeholder="••••••••"
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c1006] border border-white/[0.1] text-sm text-white"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[#9fa778] mb-1">ពាក្យសម្ងាត់ថ្មី * (យ៉ាងតិច ៨ តួ, អក្សរធំ/តូច &amp; លេខ)</label>
+                        <input
+                          type="password"
+                          value={newPwd}
+                          onChange={(e) => setNewPwd(e.target.value)}
+                          placeholder="ឧ. MyRoyal@2027"
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c1006] border border-white/[0.1] text-sm text-white"
+                          required
+                        />
+                        {newPwd && (
+                          <div className="mt-2 flex items-center gap-1.5">
+                            {[1, 2, 3, 4].map((lvl) => (
+                              <div
+                                key={lvl}
+                                className={`h-1.5 flex-1 rounded-full ${
+                                  passwordStrengthScore >= lvl
+                                    ? passwordStrengthScore >= 3
+                                      ? "bg-emerald-400"
+                                      : "bg-amber-400"
+                                    : "bg-white/10"
+                                }`}
+                              />
+                            ))}
+                            <span className="text-[10px] text-[#9fa778] ml-1">
+                              {passwordStrengthScore >= 4
+                                ? "រឹងមាំខ្លាំង"
+                                : passwordStrengthScore >= 3
+                                ? "រឹងមាំ"
+                                : "មធ្យម"}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[#9fa778] mb-1">បញ្ជាក់ពាក្យសម្ងាត់ថ្មី *</label>
+                        <input
+                          type="password"
+                          value={confirmPwd}
+                          onChange={(e) => setConfirmPwd(e.target.value)}
+                          placeholder="វាយពាក្យសម្ងាត់ថ្មីម្តងទៀត"
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#0c1006] border border-white/[0.1] text-sm text-white"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={pwdUpdating}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#c4963f] via-[#f4dc96] to-[#c4963f] text-[#12160a] font-bold text-xs cursor-pointer disabled:opacity-60"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>{pwdUpdating ? "កំពុងធ្វើបច្ចុប្បន្នភាព..." : "រក្សាទុកពាក្យសម្ងាត់ថ្មី"}</span>
+                    </button>
+                  </form>
+
+                  {/* Security Audit Log */}
+                  <div className="rounded-3xl border border-white/[0.08] bg-[#12170a]/95 p-6 sm:p-7 space-y-4">
+                    <div className="flex items-center gap-2">
+                      <Activity className="w-4 h-4 text-[#d9b15a]" />
+                      <h3 className="font-moul text-base text-[#f7e4a8]">កំណត់ត្រាសុវត្ថិភាព (Security Audit Log)</h3>
+                    </div>
+                    <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                      {auditLog.length === 0 ? (
+                        <p className="text-xs text-[#7c845b] py-4 text-center">មិនទាន់មានកំណត់ត្រាទេ</p>
+                      ) : (
+                        auditLog.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="rounded-xl bg-[#0c1006] border border-white/[0.06] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span
+                                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                  entry.event === "LOGIN_SUCCESS" || entry.event === "PASSWORD_CHANGED"
+                                    ? "bg-emerald-500/15 text-emerald-300"
+                                    : entry.event === "LOGOUT"
+                                    ? "bg-sky-500/15 text-sky-300"
+                                    : "bg-rose-500/20 text-rose-300"
+                                }`}
+                              >
+                                {entry.event}
+                              </span>
+                              <span className="font-semibold text-[#f7e4a8]">{entry.username}</span>
+                              <span className="text-[#9fa778]">{entry.detail}</span>
+                            </div>
+                            <span className="font-mono text-[10px] text-[#6d7650]">
+                              {entry.ip} · {new Date(entry.timestamp).toLocaleString()}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
               )}
             </div>
 

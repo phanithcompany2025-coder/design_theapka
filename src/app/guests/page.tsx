@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Users,
   Copy,
@@ -20,6 +21,7 @@ import {
   Eye,
   Link2,
   Sparkles,
+  LogOut,
 } from "lucide-react";
 import defaultGuests from "@/config/guests.json";
 import defaultWeddingData from "@/config/wedding-data.json";
@@ -50,6 +52,7 @@ const SALUTATIONS = [
 ];
 
 export default function GuestsHubPage() {
+  const router = useRouter();
   const [weddings, setWeddings] = useState<WeddingRecord[]>([]);
   const [selectedSlug, setSelectedSlug] = useState<string>("vibol-thida");
   const [guests, setGuests] = useState<GuestRecord[]>(defaultGuests as GuestRecord[]);
@@ -275,6 +278,20 @@ export default function GuestsHubPage() {
               <Settings className="w-3.5 h-3.5" />
               <span>ត្រឡប់ទៅផ្ទាំងគ្រប់គ្រង (Admin Studio)</span>
             </Link>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+                router.push("/login");
+                router.refresh();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 border border-rose-500/35 text-xs font-semibold text-rose-200 cursor-pointer"
+              title="Sign Out"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">ចាកចេញ</span>
+            </button>
           </div>
         </div>
       </header>
