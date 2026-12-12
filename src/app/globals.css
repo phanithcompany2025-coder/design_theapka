@@ -1,26 +1,206 @@
 @import "tailwindcss";
 
+/* Local Royal Khmer & Editorial Serif Fonts */
+@font-face {
+  font-family: "Moul";
+  src: url("/assets/moul-khmer-400-normal-BGpNh90c.woff2") format("woff2"),
+       url("/assets/moul-khmer-400-normal-Lf6ZT74W.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Moulpali";
+  src: url("/assets/moulpali-khmer-400-normal-DIPgrvVR.woff2") format("woff2"),
+       url("/assets/moulpali-khmer-400-normal-BG1eP2AQ.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Kantumruy Pro";
+  src: url("/assets/kantumruy-pro-khmer-300-normal-UrRlk4Fx.woff2") format("woff2");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Kantumruy Pro";
+  src: url("/assets/kantumruy-pro-khmer-400-normal-B-rMTF1Y.woff2") format("woff2"),
+       url("/assets/kantumruy-pro-latin-400-normal-CjZAwuY-.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Kantumruy Pro";
+  src: url("/assets/kantumruy-pro-khmer-500-normal-1eIPPIWN.woff2") format("woff2");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Noto Serif Khmer";
+  src: url("/assets/noto-serif-khmer-khmer-400-normal-D2X040PW.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("/assets/cormorant-garamond-latin-400-normal-B-1hWBU7.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("/assets/cormorant-garamond-latin-400-italic-Dc_OZ8oc.woff2") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("/assets/cormorant-garamond-latin-500-normal-BsRWmXhO.woff2") format("woff2");
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Pinyon Script";
+  src: url("/assets/pinyon-script-latin-400-normal-HCoaxbyT.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --royal-olive: #171c0c;
+  --royal-olive-mid: #232a13;
+  --royal-olive-light: #313a1b;
+  --royal-gold: #d9b15a;
+  --royal-gold-bright: #f7e4a8;
+  --royal-cream: #faf6ed;
+  --royal-ivory: #f3ead6;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Kantumruy Pro", "Noto Serif Khmer", system-ui, -apple-system, sans-serif;
+  background-color: var(--royal-olive);
+  color: var(--royal-cream);
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-moul {
+  font-family: "Moul", "Moulpali", "Noto Serif Khmer", serif;
+  line-height: 1.7;
+}
+
+.font-serif-en {
+  font-family: "Cormorant Garamond", Georgia, serif;
+}
+
+.font-script {
+  font-family: "Pinyon Script", "Cormorant Garamond", cursive;
+}
+
+.font-khmer-serif {
+  font-family: "Noto Serif Khmer", "Kantumruy Pro", serif;
+}
+
+/* Brushed Gold Foil Text */
+.gold-foil {
+  background: linear-gradient(
+    135deg,
+    #b68a38 0%,
+    #f5e1a4 35%,
+    #d4a94e 55%,
+    #fff0c2 75%,
+    #b0822d 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Subtle Paper Grain Surface */
+.paper-cream-bg {
+  background-color: #faf6ed;
+  background-image: url("/tex/paper-cream.webp");
+  background-size: 420px;
+}
+
+.paper-olive-bg {
+  background-color: #171c0c;
+  background-image: linear-gradient(rgba(23, 28, 12, 0.88), rgba(23, 28, 12, 0.94)),
+    url("/tex/paper-olive.webp");
+  background-size: 480px;
+}
+
+.khmer-pattern-overlay {
+  background-image: url("/orn/pattern.svg");
+  background-size: 260px;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #12160a;
+}
+::-webkit-scrollbar-thumb {
+  background: #3d4623;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #d9b15a;
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 5s ease-in-out infinite;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.14);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.14);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulseRing 2.6s cubic-bezier(0.24, 0, 0.38, 1) infinite;
 }

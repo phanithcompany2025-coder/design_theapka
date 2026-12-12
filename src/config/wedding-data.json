@@ -1,0 +1,211 @@
+{
+  "couple": {
+    "groom": {
+      "km": "សុខ វិបុល",
+      "en": "Sok Vibol",
+      "initialKm": "វ",
+      "initialEn": "V"
+    },
+    "bride": {
+      "km": "ចាន់ ធីតា",
+      "en": "Chan Thida",
+      "initialKm": "ធ",
+      "initialEn": "T"
+    }
+  },
+  "families": {
+    "groom": {
+      "father": {
+        "km": "លោក សុខ ផល្លា",
+        "en": "Mr. Sok Phalla"
+      },
+      "mother": {
+        "km": "អ្នកស្រី កែវ សោភា",
+        "en": "Mrs. Keo Sophea"
+      }
+    },
+    "bride": {
+      "father": {
+        "km": "លោក ចាន់ សំណាង",
+        "en": "Mr. Chan Samnang"
+      },
+      "mother": {
+        "km": "អ្នកស្រី គង់ ម៉ាលី",
+        "en": "Mrs. Kong Maly"
+      }
+    }
+  },
+  "date": "2027-02-20T16:30:00+07:00",
+  "lunar": {
+    "km": "ត្រូវនឹងថ្ងៃសៅរ៍ ១៤កើត ខែមាឃ ឆ្នាំមមី អដ្ឋស័ក ព.ស.២៥៧០",
+    "en": "14th Waxing Day of Meak, Year of the Horse, B.E. 2570"
+  },
+  "venue": {
+    "name": {
+      "km": "មជ្ឈមណ្ឌលសន្និបាត និងពិព័រណ៍កោះពេជ្រ (អគារ A)",
+      "en": "Koh Pich Convention & Exhibition Center (Hall A)"
+    },
+    "address": {
+      "km": "សង្កាត់ទន្លេបាសាក់ ខណ្ឌចំការមន រាជធានីភ្នំពេញ",
+      "en": "Sangkat Tonle Bassac, Khan Chamkar Mon, Phnom Penh"
+    },
+    "lat": 11.5529,
+    "lng": 104.9415,
+    "mapsUrl": "https://www.google.com/maps/search/?api=1&query=11.5529,104.9415",
+    "note": {
+      "km": "មានចំណតរថយន្តធំទូលាយ និងសេវាទទួលស្វាគមន៍នៅមុខអគារ A",
+      "en": "Spacious parking and welcome reception available at Hall A entrance"
+    }
+  },
+  "contacts": [
+    {
+      "label": "096 7 717 278",
+      "tel": "+855967717278"
+    },
+    {
+      "label": "070 895 623",
+      "tel": "+85570895623"
+    }
+  ],
+  "programme": [
+    {
+      "km": "កម្មវិធីទី១ · ថ្ងៃសុក្រ ទី១៩ ខែកុម្ភៈ ឆ្នាំ២០២៧",
+      "en": "Day 1 · Friday 19 February 2027",
+      "rows": [
+        {
+          "t": "03:00",
+          "pkm": "រសៀល",
+          "pen": "PM",
+          "km": "ពិធីសែនក្រុងពាលី",
+          "en": "Sen Krong Peali — Offering to the Guardian Spirits"
+        },
+        {
+          "t": "04:00",
+          "pkm": "រសៀល",
+          "pen": "PM",
+          "km": "ពិធីសូត្រមន្តចម្រើនព្រះបរិត្ត",
+          "en": "Monks Chant the Wedding Blessing (Soth Mon)"
+        },
+        {
+          "t": "05:00",
+          "pkm": "ល្ងាច",
+          "pen": "PM",
+          "km": "ពិធីជុំពេលា និងជាវខាន់ស្លា",
+          "en": "Chum Pelea & Chav Khan Sla Ceremonies"
+        },
+        {
+          "t": "06:30",
+          "pkm": "ល្ងាច",
+          "pen": "PM",
+          "km": "អញ្ជើញភ្ញៀវកិត្តិយសពិសាអាហារពេលល្ងាច",
+          "en": "Evening Dinner for Honoured Guests"
+        }
+      ]
+    },
+    {
+      "km": "កម្មវិធីទី២ · ថ្ងៃសៅរ៍ ទី២០ ខែកុម្ភៈ ឆ្នាំ២០២៧",
+      "en": "Day 2 · Saturday 20 February 2027",
+      "rows": [
+        {
+          "t": "06:30",
+          "pkm": "ព្រឹក",
+          "pen": "AM",
+          "km": "ជួបជុំភ្ញៀវកិត្តិយសដើម្បីរៀបចំហែជំនូន",
+          "en": "Guests Gather for the Hae Chamnoun Procession"
+        },
+        {
+          "t": "07:00",
+          "pkm": "ព្រឹក",
+          "pen": "AM",
+          "km": "ពិធីហែជំនូនកំណត់ចូលរោងជ័យ",
+          "en": "Hae Chamnoun — Royal Gift Procession"
+        },
+        {
+          "t": "08:00",
+          "pkm": "ព្រឹក",
+          "pen": "AM",
+          "km": "ពិធីបំពាក់ចិញ្ចៀន និងកាត់សក់បង្កក់សិរី",
+          "en": "Ring Exchange & Kat Sak Hair-Cutting Blessing"
+        },
+        {
+          "t": "10:30",
+          "pkm": "ព្រឹក",
+          "pen": "AM",
+          "km": "ពិធីសំពះផ្ទឹមចងដៃ បង្វិលពពិល និងព្រះថោងតោងស្បៃ",
+          "en": "Sampeah Ptem, Wrist-Tying & Bongvil Popil"
+        },
+        {
+          "t": "12:00",
+          "pkm": "ថ្ងៃត្រង់",
+          "pen": "PM",
+          "km": "អញ្ជើញភ្ញៀវកិត្តិយសពិសាអាហារថ្ងៃត្រង់",
+          "en": "Luncheon for Honoured Guests"
+        },
+        {
+          "t": "05:00",
+          "pkm": "ល្ងាច",
+          "pen": "PM",
+          "km": "ពិសាភោជនាហារពេលល្ងាច ដោយមេត្រីភាព ។ សូមអរគុណ !",
+          "en": "Grand Evening Wedding Reception & Gala Dinner",
+          "main": true
+        }
+      ]
+    }
+  ],
+  "gift": {
+    "enabled": true,
+    "accounts": [
+      {
+        "side": {
+          "km": "សុខ វិបុល (KHQR)",
+          "en": "Sok Vibol (KHQR)"
+        },
+        "bank": "KHQR",
+        "name": "SOK VIBOL",
+        "accountNumber": "001 234 567",
+        "qr": "/gift/khqr.webp"
+      },
+      {
+        "side": {
+          "km": "ចាន់ ធីតា (ABA PAY)",
+          "en": "Chan Thida (ABA PAY)"
+        },
+        "bank": "ABA PAY",
+        "name": "CHAN THIDA",
+        "accountNumber": "008 765 432",
+        "qr": "/gift/aba.webp"
+      }
+    ]
+  },
+  "music": "/audio/music.mp3",
+  "heroImage": "/uploads/custom-1797066858145-bvqqu.webp",
+  "coupleImage": "/uploads/custom-1797066867985-hihqc.webp",
+  "gallery": [
+    "/img/gallery/SMI_6621-1600.webp",
+    "/img/gallery/SMI_6649-1600.webp",
+    "/img/gallery/SMI_6657-1600.webp",
+    "/img/gallery/SMI_6721-1600.webp",
+    "/img/gallery/SMI_6807-1600.webp",
+    "/img/gallery/SMI_7031-1600.webp",
+    "/img/gallery/SBI_1285-1600.webp",
+    "/img/gallery/SBI_1420-1600.webp",
+    "/img/gallery/SBI_1494-1600.webp"
+  ],
+  "story": {
+    "km": "យើងខ្ញុំមានកិត្តិយសសូមគោរពអញ្ជើញ ឯកឧត្តម លោកជំទាវ អ្នកឧកញ៉ា លោក លោកស្រី អ្នកនាងកញ្ញា ចូលរួមជាអធិបតី និងជាភ្ញៀវកិត្តិយស ដើម្បីប្រសិទ្ធពរជ័យ សិរីមង្គល វិបុលសុខ មហាប្រសើរ ដល់គូស្វាមីភរិយាថ្មី។",
+    "en": "With joyful hearts and deep gratitude, we warmly invite you to share in our happiness and bless the beginning of our new chapter together."
+  },
+  "theme": {
+    "preset": "lotus-jade",
+    "fontStyle": "royal-moul",
+    "showEnvelopeGate": true,
+    "showCountdown": true,
+    "showProgramme": true,
+    "showGallery": true,
+    "showVenueMap": true,
+    "showGift": true,
+    "showRsvp": true,
+    "enableConfetti": true,
+    "enableMusic": true
+  }
+}

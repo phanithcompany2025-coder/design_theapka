@@ -1,0 +1,20 @@
+[
+  {
+    "id": "rsvp-1",
+    "weddingSlug": "vibol-thida",
+    "guestName": "ឯកឧត្តម ជា សុខា និងលោកជំទាវ",
+    "attending": "yes",
+    "guestsCount": 2,
+    "wish": "សូមជូនពរគូស្វាមីភរិយាថ្មី ជួបតែសេចក្តីសុខ សុភមង្គល និងស្រឡាញ់គ្នាដល់ចាស់កោងខ្នង!",
+    "createdAt": "2026-12-10T08:30:00.000Z"
+  },
+  {
+    "id": "rsvp-2",
+    "weddingSlug": "vibol-thida",
+    "guestName": "លោក ហេង វណ្ណា និងភរិយា",
+    "attending": "yes",
+    "guestsCount": 2,
+    "wish": "Wishing you both a lifetime of love, joy, and happiness together! 🥂✨",
+    "createdAt": "2026-12-11T10:15:00.000Z"
+  }
+]

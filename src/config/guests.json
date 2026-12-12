@@ -1,0 +1,42 @@
+[
+  {
+    "id": "g-1",
+    "weddingSlug": "vibol-thida",
+    "name": "ឯកឧត្តម ជា សុខា និងលោកជំទាវ",
+    "category": "vip",
+    "sent": true,
+    "createdAt": "2026-12-01T09:00:00.000Z"
+  },
+  {
+    "id": "g-2",
+    "weddingSlug": "vibol-thida",
+    "name": "លោក ហេង វណ្ណា និងភរិយា",
+    "category": "groom",
+    "sent": true,
+    "createdAt": "2026-12-02T10:05:00.000Z"
+  },
+  {
+    "id": "g-3",
+    "weddingSlug": "vibol-thida",
+    "name": "អ្នកមីង សុខុម និងក្រុមគ្រួសារ",
+    "category": "bride",
+    "sent": false,
+    "createdAt": "2026-12-03T11:10:00.000Z"
+  },
+  {
+    "id": "g-4",
+    "weddingSlug": "vibol-thida",
+    "name": "មិត្តភក្តិ ថ្នាក់សាកលវិទ្យាល័យ",
+    "category": "friend",
+    "sent": false,
+    "createdAt": "2026-12-04T12:15:00.000Z"
+  },
+  {
+    "id": "g-5",
+    "weddingSlug": "raksmey-pheakdey",
+    "name": "លោកគ្រូ សុវណ្ណ និងអ្នកគ្រូ",
+    "category": "vip",
+    "sent": false,
+    "createdAt": "2026-12-05T08:00:00.000Z"
+  }
+]

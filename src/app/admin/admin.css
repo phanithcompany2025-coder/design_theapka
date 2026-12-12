@@ -1,0 +1,27 @@
+@import "tailwindcss";
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+}
+
+.font-moul {
+  font-family: Moul, "Kantumruy Pro", serif;
+}
+
+/* Custom scrollbar for admin dashboard */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #121509;
+}
+::-webkit-scrollbar-thumb {
+  background: #3a4120;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #d9b15a;
+}
