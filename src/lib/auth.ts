@@ -2,13 +2,14 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { cookies } from "next/headers";
+import { getWritableDataPath, isServerlessRuntime } from "@/lib/storage";
 
 export const SESSION_COOKIE_NAME = "royal_studio_session";
 
-const configDir = path.join(process.cwd(), "src", "config");
-const secretFilePath = path.join(configDir, "security-secret.json");
-const usersFilePath = path.join(configDir, "auth-users.json");
-const auditFilePath = path.join(configDir, "audit-log.json");
+const secretFilePath = getWritableDataPath("security-secret.json");
+const usersFilePath = getWritableDataPath("auth-users.json");
+const auditFilePath = getWritableDataPath("audit-log.json");
+const configDir = path.dirname(secretFilePath);
 
 export interface AdminUserRecord {
   id: string;
@@ -54,7 +55,9 @@ export function getSigningSecret(): string {
     }
   } catch {}
 
-  const generated = crypto.randomBytes(48).toString("hex");
+  const generated = isServerlessRuntime()
+    ? crypto.createHash("sha256").update(`theapka-fallback-${process.env.SITE_ID || process.env.URL || "local"}`).digest("hex")
+    : crypto.randomBytes(48).toString("hex");
   try {
     fs.mkdirSync(configDir, { recursive: true });
     fs.writeFileSync(

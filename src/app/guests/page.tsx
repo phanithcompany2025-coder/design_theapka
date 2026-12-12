@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import defaultGuests from "@/config/guests.json";
 import defaultWeddingData from "@/config/wedding-data.json";
-import type { GuestRecord, WeddingRecord, WeddingData } from "@/config/types";
+import type { GuestRecord, WeddingRecord, WeddingData, RsvpRecord } from "@/config/types";
 
 const CATEGORY_MAP: Record<string, { labelKm: string; badge: string }> = {
   vip: { labelKm: "ភ្ញៀវ VIP", badge: "bg-amber-500/20 text-amber-300 border-amber-500/40" },
@@ -56,6 +56,7 @@ export default function GuestsHubPage() {
   const [weddings, setWeddings] = useState<WeddingRecord[]>([]);
   const [selectedSlug, setSelectedSlug] = useState<string>("vibol-thida");
   const [guests, setGuests] = useState<GuestRecord[]>(defaultGuests as GuestRecord[]);
+  const [rsvps, setRsvps] = useState<RsvpRecord[]>([]);
 
   const [singleName, setSingleName] = useState("");
   const [singleCategory, setSingleCategory] = useState<GuestRecord["category"]>("vip");
@@ -66,8 +67,11 @@ export default function GuestsHubPage() {
   const [search, setSearch] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterStatus, setFilterStatus] = useState<"all" | "sent" | "pending">("all");
+  const [filterRsvp, setFilterRsvp] = useState<"all" | "attending" | "declined" | "no_reply">("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<GuestRecord | null>(null);
 
   useEffect(() => {
     const urlSlug =
@@ -96,6 +100,15 @@ export default function GuestsHubPage() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    fetch(`/api/rsvp?slug=${encodeURIComponent(selectedSlug)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) setRsvps(data);
+      })
+      .catch(() => {});
+  }, [selectedSlug]);
+
   const currentWeddingData: WeddingData = useMemo(() => {
     const found = weddings.find((w) => w.slug === selectedSlug);
     return found?.data || (defaultWeddingData as WeddingData);
@@ -111,20 +124,32 @@ export default function GuestsHubPage() {
     return `🌸 សិរីសួស្តីអាពាហ៍ពិពាហ៍ 🌸\n\nសូមគោរពអញ្ជើញ៖ ${guestName}\nចូលរួមជាអធិបតី និងជាភ្ញៀវកិត្តិយសក្នុងពិធីមង្គលការរវាង៖\n💍 ${currentWeddingData.couple.groom.km} & ${currentWeddingData.couple.bride.km}\n📍 ${currentWeddingData.venue.name.km}\n\nសូមចុចតំណភ្ជាប់ខាងក្រោមដើម្បីបើកធៀបការឌីជីថល៖\n👉 ${url}`;
   };
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2500);
+  const showToast = (text: string, ok = true) => {
+    setToast({ ok, text });
+    setTimeout(() => setToast(null), 2800);
   };
 
-  const persistGuests = async (updated: GuestRecord[]) => {
+  const persistGuests = async (updated: GuestRecord[]): Promise<boolean> => {
+    const previous = guests;
     setGuests(updated);
     try {
-      await fetch("/api/guests", {
+      const res = await fetch("/api/guests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updated),
       });
-    } catch {}
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        setGuests(previous);
+        showToast(result?.error || "មិនអាចរក្សាទុកបញ្ជីភ្ញៀវបានទេ", false);
+        return false;
+      }
+      return true;
+    } catch {
+      setGuests(previous);
+      showToast("មានបញ្ហាការតភ្ជាប់ — មិនអាចរក្សាទុកបញ្ជីភ្ញៀវបានទេ", false);
+      return false;
+    }
   };
 
   const copyText = async (text: string, id: string, msg: string) => {
@@ -143,9 +168,13 @@ export default function GuestsHubPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleAddSingle = (e: React.FormEvent) => {
+  const handleAddSingle = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!singleName.trim()) return;
+    setFormError(null);
+    if (!singleName.trim()) {
+      setFormError("សូមបញ្ចូលឈ្មោះភ្ញៀវ (Guest name is required)");
+      return;
+    }
     const newGuest: GuestRecord = {
       id: "g-" + Date.now(),
       weddingSlug: selectedSlug,
@@ -154,18 +183,24 @@ export default function GuestsHubPage() {
       sent: false,
       createdAt: new Date().toISOString(),
     };
-    persistGuests([newGuest, ...guests]);
-    setSingleName("");
-    showToast("បានបន្ថែមឈ្មោះភ្ញៀវ និងបង្កើត Link ជោគជ័យ!");
+    const ok = await persistGuests([newGuest, ...guests]);
+    if (ok) {
+      setSingleName("");
+      showToast("បានបន្ថែមឈ្មោះភ្ញៀវ និងបង្កើត Link ជោគជ័យ!");
+    }
   };
 
-  const handleAddBulk = (e: React.FormEvent) => {
+  const handleAddBulk = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     const lines = bulkText
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
-    if (lines.length === 0) return;
+    if (lines.length === 0) {
+      setFormError("សូមបញ្ចូលឈ្មោះភ្ញៀវយ៉ាងតិចម្នាក់ (Enter at least one guest name)");
+      return;
+    }
 
     const created: GuestRecord[] = lines.map((name, idx) => ({
       id: `g-${Date.now()}-${idx}`,
@@ -176,39 +211,85 @@ export default function GuestsHubPage() {
       createdAt: new Date().toISOString(),
     }));
 
-    persistGuests([...created, ...guests]);
-    setBulkText("");
-    showToast(`បានបន្ថែមភ្ញៀវចំនួន ${created.length} នាក់ដោយជោគជ័យ!`);
+    const ok = await persistGuests([...created, ...guests]);
+    if (ok) {
+      setBulkText("");
+      showToast(`បានបន្ថែមភ្ញៀវចំនួន ${created.length} នាក់ដោយជោគជ័យ!`);
+    }
   };
 
   const toggleSent = (id: string) => {
     persistGuests(guests.map((g) => (g.id === id ? { ...g, sent: !g.sent } : g)));
   };
 
-  const deleteGuest = (id: string) => {
-    persistGuests(guests.filter((g) => g.id !== id));
-    showToast("បានលុបឈ្មោះភ្ញៀវ");
+  const confirmAndDeleteGuest = async () => {
+    if (!confirmDelete) return;
+    const target = confirmDelete;
+    setConfirmDelete(null);
+    const ok = await persistGuests(guests.filter((g) => g.id !== target.id));
+    if (ok) showToast("បានលុបឈ្មោះភ្ញៀវ");
   };
 
   const eventGuests = useMemo(() => {
-    return guests.filter((g) => !g.weddingSlug || g.weddingSlug === selectedSlug);
+    return guests.filter((g) => g.weddingSlug === selectedSlug);
   }, [guests, selectedSlug]);
+
+  const rsvpByGuestName = useMemo(() => {
+    const map = new Map<string, RsvpRecord>();
+    for (const r of rsvps) {
+      const key = r.guestName.trim().toLowerCase();
+      if (!map.has(key)) map.set(key, r);
+    }
+    return map;
+  }, [rsvps]);
+
+  const getGuestRsvp = (name: string): { status: "attending" | "declined" | "no_reply"; record?: RsvpRecord } => {
+    const rec = rsvpByGuestName.get(name.trim().toLowerCase());
+    if (!rec) return { status: "no_reply" };
+    return { status: rec.attending === "no" ? "declined" : "attending", record: rec };
+  };
 
   const filteredGuests = useMemo(() => {
     return eventGuests.filter((g) => {
       if (filterCategory !== "all" && g.category !== filterCategory) return false;
       if (filterStatus === "sent" && !g.sent) return false;
       if (filterStatus === "pending" && g.sent) return false;
+      if (filterRsvp !== "all" && getGuestRsvp(g.name).status !== filterRsvp) return false;
       if (search.trim() && !g.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
       return true;
     });
-  }, [eventGuests, filterCategory, filterStatus, search]);
+  }, [eventGuests, filterCategory, filterStatus, filterRsvp, search, rsvpByGuestName]);
 
   const stats = useMemo(() => {
     const total = eventGuests.length;
     const sent = eventGuests.filter((g) => g.sent).length;
-    return { total, sent, pending: total - sent };
-  }, [eventGuests]);
+    const attendingRsvps = rsvps.filter((r) => r.attending === "yes");
+    const declinedRsvps = rsvps.filter((r) => r.attending === "no");
+    const confirmedSeats = attendingRsvps.reduce((sum, r) => sum + (r.guestsCount || 0), 0);
+
+    let noReply = 0;
+    let guestAttending = 0;
+    let guestDeclined = 0;
+    for (const g of eventGuests) {
+      const st = getGuestRsvp(g.name).status;
+      if (st === "attending") guestAttending++;
+      else if (st === "declined") guestDeclined++;
+      else noReply++;
+    }
+
+    return {
+      total,
+      sent,
+      pending: total - sent,
+      confirmedSeats,
+      totalReplies: rsvps.length,
+      attendingCount: attendingRsvps.length,
+      declinedCount: declinedRsvps.length,
+      guestAttending,
+      guestDeclined,
+      noReply,
+    };
+  }, [eventGuests, rsvps, rsvpByGuestName]);
 
   const handleExportCsv = () => {
     const rows = [
@@ -298,41 +379,81 @@ export default function GuestsHubPage() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 px-5 py-3 rounded-2xl bg-emerald-950/95 border border-emerald-400/50 text-emerald-100 text-xs sm:text-sm font-medium shadow-2xl flex items-center gap-2">
-          <Sparkles className="w-4 h-4 text-[#d9b15a]" />
-          <span>{toast}</span>
+        <div
+          className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-2xl border text-xs sm:text-sm font-medium shadow-2xl flex items-center gap-2 ${
+            toast.ok
+              ? "bg-emerald-950/95 border-emerald-400/50 text-emerald-100"
+              : "bg-rose-950/95 border-rose-500/60 text-rose-100"
+          }`}
+        >
+          <Sparkles className={`w-4 h-4 ${toast.ok ? "text-[#d9b15a]" : "text-rose-300"}`} />
+          <span>{toast.text}</span>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {confirmDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[110] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-[#151b0c] p-6 shadow-2xl space-y-4"
+          >
+            <h3 className="font-moul text-base text-[#f7e4a8]">បញ្ជាក់ការលុបឈ្មោះភ្ញៀវ</h3>
+            <p className="text-xs sm:text-sm text-[#d6cca8]">
+              តើលោកអ្នកពិតជាចង់លុប &ldquo;{confirmDelete.name}&rdquo; ចេញពីបញ្ជីភ្ញៀវមែនទេ?
+            </p>
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(null)}
+                className="px-4 py-2 rounded-xl bg-[#222a12] text-xs font-semibold text-[#d6cca8] cursor-pointer"
+              >
+                បោះបង់ (Cancel)
+              </button>
+              <button
+                type="button"
+                onClick={confirmAndDeleteGuest}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
+              >
+                លុបភ្ញៀវ (Delete)
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
-        {/* Stats Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-2xl bg-[#1a200e] border border-[#d9b15a]/30 p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs text-[#9fa778]">ភ្ញៀវសរុបក្នុងបញ្ជី (Total Guests)</p>
-              <p className="text-3xl font-bold text-[#f7e4a8] mt-1">{stats.total}</p>
-            </div>
-            <div className="w-11 h-11 rounded-2xl bg-[#262f14] flex items-center justify-center text-[#d9b15a]">
-              <Users className="w-5 h-5" />
-            </div>
+        {/* Stats Row — Confirmed Seats Separated from Number of Replies + No Reply */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+          <div className="rounded-2xl bg-[#14190d] border border-white/[0.08] p-4 sm:p-5">
+            <p className="text-[11px] text-[#959e74]">កៅអីបញ្ជាក់ (Confirmed Seats)</p>
+            <p className="font-serif-en text-3xl font-bold text-emerald-300 mt-1">{stats.confirmedSeats}</p>
+            <p className="text-[11px] text-[#7c845b] mt-0.5">ភ្ញៀវចូលរួមសរុប</p>
           </div>
-          <div className="rounded-2xl bg-emerald-950/35 border border-emerald-500/30 p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs text-emerald-300">បានផ្ញើរួចរាល់ (Sent)</p>
-              <p className="text-3xl font-bold text-emerald-200 mt-1">{stats.sent}</p>
-            </div>
-            <div className="w-11 h-11 rounded-2xl bg-emerald-900/40 flex items-center justify-center text-emerald-300">
-              <CheckCircle2 className="w-5 h-5" />
-            </div>
+          <div className="rounded-2xl bg-[#14190d] border border-white/[0.08] p-4 sm:p-5">
+            <p className="text-[11px] text-[#959e74]">ការឆ្លើយតប (Replies)</p>
+            <p className="font-serif-en text-3xl font-bold text-[#faf6ed] mt-1">{stats.totalReplies}</p>
+            <p className="text-[11px] mt-0.5 flex flex-wrap gap-2">
+              <span className="text-emerald-300">✓ {stats.attendingCount} ចូលរួម</span>
+              <span className="text-rose-300">✕ {stats.declinedCount} មិនចូលរួម</span>
+            </p>
           </div>
-          <div className="rounded-2xl bg-amber-950/30 border border-amber-500/30 p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs text-amber-300">មិនទាន់ផ្ញើ (Pending)</p>
-              <p className="text-3xl font-bold text-amber-200 mt-1">{stats.pending}</p>
-            </div>
-            <div className="w-11 h-11 rounded-2xl bg-amber-900/40 flex items-center justify-center text-amber-300">
-              <Clock className="w-5 h-5" />
-            </div>
+          <div className="rounded-2xl bg-[#14190d] border border-white/[0.08] p-4 sm:p-5">
+            <p className="text-[11px] text-[#959e74]">មិនទាន់ឆ្លើយតប (No reply)</p>
+            <p className="font-serif-en text-3xl font-bold text-[#faf6ed] mt-1">{stats.noReply}</p>
+            <p className="text-[11px] text-[#7c845b] mt-0.5">ក្នុងចំណោម {stats.total} ភ្ញៀវ</p>
+          </div>
+          <div className="rounded-2xl bg-[#14190d] border border-white/[0.08] p-4 sm:p-5">
+            <p className="text-[11px] text-[#959e74]">បានផ្ញើ Link (Sent)</p>
+            <p className="font-serif-en text-3xl font-bold text-[#f3dfa6] mt-1">
+              {stats.sent}/{stats.total}
+            </p>
+            <p className="text-[11px] text-[#7c845b] mt-0.5">នៅសល់ {stats.pending} មិនទាន់ផ្ញើ</p>
           </div>
         </div>
 
@@ -366,8 +487,14 @@ export default function GuestsHubPage() {
             </div>
           </div>
 
+          {formError && (
+            <div role="alert" className="rounded-xl border border-rose-500/45 bg-rose-950/55 px-4 py-2.5 text-xs text-rose-200">
+              {formError}
+            </div>
+          )}
+
           {mode === "single" ? (
-            <form onSubmit={handleAddSingle} className="space-y-4">
+            <form onSubmit={handleAddSingle} noValidate className="space-y-4">
               <div className="flex flex-wrap gap-1.5">
                 {SALUTATIONS.map((s) => (
                   <button
@@ -490,53 +617,110 @@ export default function GuestsHubPage() {
             </div>
           </div>
 
+          {/* RSVP Status Filter Strip */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: "all" as const, label: `ទាំងអស់ (${stats.total})` },
+              { id: "attending" as const, label: `✓ ចូលរួម (${stats.guestAttending})` },
+              { id: "declined" as const, label: `✕ មិនអាចចូលរួម (${stats.guestDeclined})` },
+              { id: "no_reply" as const, label: `○ មិនទាន់ឆ្លើយតប (${stats.noReply})` },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setFilterRsvp(item.id)}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                  filterRsvp === item.id
+                    ? "bg-[#242e16] border-[#cfa552]/55 text-[#f3dfa6]"
+                    : "bg-[#0c1006] border-white/[0.08] text-[#959e74] hover:text-white"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
           {/* Guest List Rows */}
           <div className="space-y-3">
             {filteredGuests.length === 0 ? (
-              <p className="text-center text-sm text-[#8d956b] py-10">មិនមានឈ្មោះភ្ញៀវត្រូវនឹងការស្វែងរកទេ</p>
+              <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#0c1006]/60 p-8 text-center">
+                <p className="text-sm font-semibold text-[#dfd5b6]">
+                  {eventGuests.length === 0
+                    ? "មិនទាន់មានឈ្មោះភ្ញៀវក្នុងធៀបការនេះទេ"
+                    : "មិនមានឈ្មោះភ្ញៀវត្រូវនឹងការស្វែងរកទេ"}
+                </p>
+              </div>
             ) : (
               filteredGuests.map((guest) => {
                 const url = getGuestUrl(guest.name);
                 const msg = getShareMessage(guest.name);
                 const cat = CATEGORY_MAP[guest.category] || CATEGORY_MAP.other;
+                const rsvpInfo = getGuestRsvp(guest.name);
+                const isCopied = copiedId === `url-${guest.id}`;
                 return (
                   <div
                     key={guest.id}
-                    className="rounded-2xl bg-[#13180a] border border-[#d9b15a]/25 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-[#d9b15a]/50 transition-all"
+                    className="rounded-2xl bg-[#11160a] border border-white/[0.08] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-white/[0.18] transition-all"
                   >
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-khmer-serif font-bold text-sm sm:text-base text-[#f7e4a8]">
+                        <span className="font-khmer-serif font-bold text-sm sm:text-base text-[#faf6ed] break-words">
                           {guest.name}
                         </span>
                         <span className={`text-[10px] px-2.5 py-0.5 rounded-full border ${cat.badge}`}>
                           {cat.labelKm}
                         </span>
+                        {rsvpInfo.status === "attending" ? (
+                          <span className="text-[10px] px-2.5 py-0.5 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-500/35 font-semibold">
+                            ✓ ចូលរួម · {rsvpInfo.record?.guestsCount ?? 1} កៅអី
+                          </span>
+                        ) : rsvpInfo.status === "declined" ? (
+                          <span className="text-[10px] px-2.5 py-0.5 rounded-full border bg-rose-500/15 text-rose-300 border-rose-500/35 font-semibold">
+                            ✕ មិនអាចចូលរួម (0 កៅអី)
+                          </span>
+                        ) : (
+                          <span className="text-[10px] px-2.5 py-0.5 rounded-full border bg-white/[0.04] text-[#9fa778] border-white/[0.12] font-medium">
+                            ○ មិនទាន់ឆ្លើយតប (No reply)
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => toggleSent(guest.id)}
                           className={`text-[10px] px-2.5 py-0.5 rounded-full border cursor-pointer transition-colors ${
                             guest.sent
-                              ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                              : "bg-amber-500/15 text-amber-300 border-amber-500/40"
+                              ? "bg-sky-500/15 text-sky-300 border-sky-500/35"
+                              : "bg-amber-500/12 text-amber-300 border-amber-500/35"
                           }`}
                         >
-                          {guest.sent ? "✓ បានផ្ញើរួច" : "○ មិនទាន់ផ្ញើ (ចុចដើម្បីគូស)"}
+                          {guest.sent ? "✓ បានផ្ញើ Link" : "○ មិនទាន់ផ្ញើ"}
                         </button>
                       </div>
-                      <p className="font-mono text-[11px] text-[#9fa778] truncate flex items-center gap-1.5">
-                        <Link2 className="w-3 h-3 text-[#d9b15a] shrink-0" />
+                      <p className="font-mono text-[11px] text-[#8f986c] truncate flex items-center gap-1.5">
+                        <Link2 className="w-3 h-3 text-[#cfa552] shrink-0" />
                         <span className="truncate">{url}</span>
                       </p>
                     </div>
 
                     {/* Action Buttons */}
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => copyText(url, `url-${guest.id}`, `បានចម្លង Link របស់ ${guest.name}`)}
+                        className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                          isCopied
+                            ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200"
+                            : "bg-[#222b15] hover:bg-[#2c381b] border-[#cfa552]/40 text-[#f3dfa6]"
+                        }`}
+                      >
+                        {isCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{isCopied ? "បានចម្លង!" : "Copy link"}</span>
+                      </button>
+
                       <a
                         href={`/invite/${selectedSlug}?to=${encodeURIComponent(guest.name)}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#18200f] hover:bg-[#222d15] border border-white/[0.1] text-[#d6cca8] text-xs font-medium"
                         title="ពិនិត្យមើលធៀបការភ្ញៀវនេះ"
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -545,19 +729,10 @@ export default function GuestsHubPage() {
 
                       <button
                         type="button"
-                        onClick={() => copyText(url, `url-${guest.id}`, `បានចម្លង Link របស់ ${guest.name}`)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#d9b15a] hover:brightness-110 text-[#12160a] text-xs font-bold cursor-pointer"
-                      >
-                        {copiedId === `url-${guest.id}` ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>Copy Link</span>
-                      </button>
-
-                      <button
-                        type="button"
                         onClick={() => copyText(msg, `msg-${guest.id}`, `បានចម្លងសារអញ្ជើញរបស់ ${guest.name}`)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#273014] hover:bg-[#34401b] border border-[#d9b15a]/40 text-[#f7e4a8] text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#18200f] hover:bg-[#222d15] border border-white/[0.1] text-[#d6cca8] text-xs font-medium cursor-pointer"
                       >
-                        <Share2 className="w-3.5 h-3.5 text-[#d9b15a]" />
+                        <Share2 className="w-3.5 h-3.5 text-[#cfa552]" />
                         <span>សារ+Link</span>
                       </button>
 
@@ -566,7 +741,7 @@ export default function GuestsHubPage() {
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => !guest.sent && toggleSent(guest.id)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/40 text-sky-200 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 text-xs font-medium"
                       >
                         <Send className="w-3.5 h-3.5" />
                         <span>Telegram</span>
@@ -577,7 +752,7 @@ export default function GuestsHubPage() {
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => !guest.sent && toggleSent(guest.id)}
-                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-green-600/25 hover:bg-green-600/35 border border-green-400/40 text-green-200 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-green-500/15 hover:bg-green-500/25 border border-green-400/35 text-green-200 text-xs font-medium"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>WhatsApp</span>
@@ -585,9 +760,10 @@ export default function GuestsHubPage() {
 
                       <button
                         type="button"
-                        onClick={() => deleteGuest(guest.id)}
+                        onClick={() => setConfirmDelete(guest)}
                         className="p-2 rounded-xl bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 cursor-pointer"
                         title="Delete guest"
+                        aria-label={`Delete ${guest.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

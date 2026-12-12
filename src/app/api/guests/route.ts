@@ -1,27 +1,20 @@
 import { NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
 import defaultGuests from "@/config/guests.json";
 import { requireAdminSession } from "@/lib/auth";
+import { atomicWriteJson, getWritableDataPath, readJsonData, sanitizeText } from "@/lib/storage";
 
-const guestsFilePath = path.join(process.cwd(), "src", "config", "guests.json");
+const guestsFilePath = getWritableDataPath("guests.json");
+const VALID_CATEGORIES = new Set(["vip", "groom", "bride", "friend", "colleague", "other"]);
 
 export async function GET() {
   const session = await requireAdminSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  try {
-    if (fs.existsSync(guestsFilePath)) {
-      const data = fs.readFileSync(guestsFilePath, "utf8");
-      return NextResponse.json(JSON.parse(data), {
-        headers: { "Cache-Control": "no-store, max-age=0" },
-      });
-    }
-    return NextResponse.json(defaultGuests);
-  } catch {
-    return NextResponse.json(defaultGuests);
-  }
+  const data = readJsonData("guests.json", defaultGuests);
+  return NextResponse.json(data, {
+    headers: { "Cache-Control": "no-store, max-age=0" },
+  });
 }
 
 export async function POST(req: Request) {
@@ -34,12 +27,35 @@ export async function POST(req: Request) {
     if (!Array.isArray(updated)) {
       return NextResponse.json({ success: false, error: "Invalid guest payload" }, { status: 400 });
     }
-    fs.writeFileSync(guestsFilePath, JSON.stringify(updated, null, 2), "utf8");
-    return NextResponse.json({ success: true, message: "Guests saved successfully" });
+    if (updated.length > 2000) {
+      return NextResponse.json({ success: false, error: "Guest list exceeds maximum of 2,000 entries" }, { status: 400 });
+    }
+
+    const sanitized = updated.map((g: any, idx: number) => {
+      const name = sanitizeText(g?.name, 120);
+      if (!name) {
+        throw new Error(`Guest at index ${idx} is missing a name`);
+      }
+      const cat = String(g?.category || "other");
+      return {
+        id: sanitizeText(g?.id, 80) || `g-${Date.now()}-${idx}`,
+        weddingSlug: sanitizeText(g?.weddingSlug, 80) || undefined,
+        name,
+        category: VALID_CATEGORIES.has(cat) ? cat : "other",
+        sent: Boolean(g?.sent),
+        createdAt: sanitizeText(g?.createdAt, 40) || new Date().toISOString(),
+        ...(g?.phone ? { phone: sanitizeText(g.phone, 40) } : {}),
+        ...(g?.note ? { note: sanitizeText(g.note, 300) } : {}),
+      };
+    });
+
+    atomicWriteJson(guestsFilePath, sanitized);
+    return NextResponse.json({ success: true, count: sanitized.length, message: "Guests saved successfully" });
   } catch (error: any) {
+    const status = String(error?.message || "").includes("missing a name") ? 400 : 500;
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to save guests" },
-      { status: 500 }
+      { success: false, error: error?.message || "Failed to save guests" },
+      { status }
     );
   }
 }

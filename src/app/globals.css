@@ -85,30 +85,43 @@
 }
 
 :root {
-  --royal-olive: #171c0c;
-  --royal-olive-mid: #232a13;
-  --royal-olive-light: #313a1b;
-  --royal-gold: #d9b15a;
-  --royal-gold-bright: #f7e4a8;
-  --royal-cream: #faf6ed;
-  --royal-ivory: #f3ead6;
+  --royal-olive: #141a0d;
+  --royal-olive-mid: #1d2513;
+  --royal-olive-light: #2c361d;
+  --royal-gold: #cfa552;
+  --royal-gold-bright: #f3dfa6;
+  --royal-cream: #faf6ec;
+  --royal-ivory: #f2ead8;
 }
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
   font-family: "Kantumruy Pro", "Noto Serif Khmer", system-ui, -apple-system, sans-serif;
   background-color: var(--royal-olive);
   color: var(--royal-cream);
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
 
+/* Ceremonial Khmer display headings with generous vertical space for vowels & subscripts */
 .font-moul {
   font-family: "Moul", "Moulpali", "Noto Serif Khmer", serif;
-  line-height: 1.7;
+  line-height: 1.9;
+}
+
+.khmer-display {
+  font-family: "Moul", "Moulpali", "Noto Serif Khmer", serif;
+  line-height: 1.95;
+  padding-block: 0.14em;
+}
+
+.khmer-body {
+  font-family: "Kantumruy Pro", system-ui, -apple-system, sans-serif;
+  line-height: 1.85;
 }
 
 .font-serif-en {
@@ -121,40 +134,155 @@ body {
 
 .font-khmer-serif {
   font-family: "Noto Serif Khmer", "Kantumruy Pro", serif;
+  line-height: 1.8;
 }
 
-/* Brushed Gold Foil Text */
+/* Brushed Gold Foil Text — padded vertically so Khmer upper vowels & subscripts never clip */
 .gold-foil {
   background: linear-gradient(
     135deg,
-    #b68a38 0%,
-    #f5e1a4 35%,
-    #d4a94e 55%,
-    #fff0c2 75%,
-    #b0822d 100%
+    #b98d3c 0%,
+    #f5e2a8 36%,
+    #d2a64d 56%,
+    #fae9b8 78%,
+    #b38632 100%
   );
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  padding-block: 0.12em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
-/* Subtle Paper Grain Surface */
+/* Subtle Printed Paper Surfaces */
 .paper-cream-bg {
-  background-color: #faf6ed;
-  background-image: url("/tex/paper-cream.webp");
+  background-color: #faf6ec;
+  background-image: linear-gradient(rgba(250, 246, 236, 0.86), rgba(246, 240, 226, 0.92)),
+    url("/tex/paper-cream.webp");
   background-size: 420px;
 }
 
 .paper-olive-bg {
-  background-color: #171c0c;
-  background-image: linear-gradient(rgba(23, 28, 12, 0.88), rgba(23, 28, 12, 0.94)),
+  background-color: #141a0d;
+  background-image: linear-gradient(rgba(20, 26, 13, 0.9), rgba(16, 21, 10, 0.96)),
     url("/tex/paper-olive.webp");
-  background-size: 480px;
+  background-size: 460px;
 }
 
 .khmer-pattern-overlay {
   background-image: url("/orn/pattern.svg");
   background-size: 260px;
+}
+
+/* Printed Khmer Double-Hairline Frame */
+.printed-frame {
+  position: relative;
+}
+.printed-frame::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border-radius: inherit;
+  border: 1px solid rgba(207, 165, 82, 0.28);
+  pointer-events: none;
+}
+
+/* =========================================================================
+   3D CHOREOGRAPHED PRINTED ENVELOPE OPENING MECHANICS
+   Stages: closed -> flap -> card -> unfold -> opened
+   ========================================================================= */
+.env-perspective {
+  perspective: 1400px;
+  transform-style: preserve-3d;
+}
+
+.env-door {
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1), opacity 520ms ease;
+  backface-visibility: hidden;
+  will-change: transform, opacity;
+}
+
+.env-door-left {
+  transform-origin: left center;
+}
+
+.env-door-right {
+  transform-origin: right center;
+}
+
+.env-stage-unfold .env-door-left {
+  transform: perspective(1400px) rotateY(-102deg) translateX(-18%);
+  opacity: 0;
+}
+
+.env-stage-unfold .env-door-right {
+  transform: perspective(1400px) rotateY(102deg) translateX(18%);
+  opacity: 0;
+}
+
+.env-flap {
+  transform-origin: top center;
+  backface-visibility: hidden;
+  transition: transform 520ms cubic-bezier(0.32, 0.04, 0.2, 1), opacity 380ms ease;
+  will-change: transform, opacity;
+}
+
+.env-stage-flap .env-flap,
+.env-stage-card .env-flap,
+.env-stage-unfold .env-flap {
+  transform: rotateX(170deg);
+}
+
+.env-inner-card {
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease, box-shadow 520ms ease;
+  will-change: transform, opacity;
+}
+
+.env-stage-closed .env-inner-card {
+  transform: translateY(18%) scale(0.95);
+  opacity: 0;
+}
+
+.env-stage-flap .env-inner-card {
+  transform: translateY(6%) scale(0.97);
+  opacity: 0.92;
+}
+
+.env-stage-card .env-inner-card {
+  transform: translateY(-28%) scale(1.02);
+  opacity: 1;
+  box-shadow: 0 28px 65px rgba(0, 0, 0, 0.55);
+}
+
+.env-stage-unfold .env-inner-card {
+  transform: translateY(-34%) scale(1.06);
+  opacity: 0;
+}
+
+.env-shell {
+  transition: transform 580ms cubic-bezier(0.22, 1, 0.36, 1), opacity 460ms ease;
+}
+
+.env-stage-unfold .env-shell {
+  transform: scale(1.05);
+  opacity: 0;
+}
+
+/* Wax Seal Emblem Tactile Button */
+.wax-seal-disc {
+  background: radial-gradient(
+    circle at 32% 28%,
+    #f8e7b5 0%,
+    #dfc073 28%,
+    #bc8f3c 68%,
+    #8e6620 100%
+  );
+  box-shadow:
+    inset 0 2px 3px rgba(255, 250, 232, 0.65),
+    inset 0 -3px 6px rgba(72, 48, 10, 0.55),
+    0 10px 26px rgba(0, 0, 0, 0.48),
+    0 0 0 1px rgba(247, 228, 168, 0.5);
 }
 
 /* Custom Scrollbar */
@@ -163,14 +291,14 @@ body {
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #12160a;
+  background: #101509;
 }
 ::-webkit-scrollbar-thumb {
   background: #3d4623;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #d9b15a;
+  background: #cfa552;
 }
 
 @keyframes floatSlow {
@@ -178,29 +306,46 @@ body {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
 }
 
 .animate-float-slow {
-  animation: floatSlow 5s ease-in-out infinite;
+  animation: floatSlow 5.5s ease-in-out infinite;
 }
 
 @keyframes pulseRing {
   0% {
-    transform: scale(0.95);
-    opacity: 0.7;
+    transform: scale(0.96);
+    opacity: 0.6;
   }
-  70% {
-    transform: scale(1.14);
+  75% {
+    transform: scale(1.16);
     opacity: 0;
   }
   100% {
-    transform: scale(1.14);
+    transform: scale(1.16);
     opacity: 0;
   }
 }
 
 .animate-pulse-ring {
-  animation: pulseRing 2.6s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+  animation: pulseRing 2.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+/* Strict Reduced-Motion Respect */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-float-slow,
+  .animate-pulse-ring {
+    animation: none !important;
+  }
+  .env-door,
+  .env-flap,
+  .env-inner-card,
+  .env-shell {
+    transition: none !important;
+  }
 }

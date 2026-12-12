@@ -178,8 +178,8 @@
     ]
   },
   "music": "/audio/music.mp3",
-  "heroImage": "/uploads/custom-1797066858145-bvqqu.webp",
-  "coupleImage": "/uploads/custom-1797066867985-hihqc.webp",
+  "heroImage": "/uploads/custom-1797085381517-cvasr.webp",
+  "coupleImage": "/uploads/custom-1797085373439-uz8lo.webp",
   "gallery": [
     "/img/gallery/SMI_6621-1600.webp",
     "/img/gallery/SMI_6649-1600.webp",
@@ -196,7 +196,7 @@
     "en": "With joyful hearts and deep gratitude, we warmly invite you to share in our happiness and bless the beginning of our new chapter together."
   },
   "theme": {
-    "preset": "lotus-jade",
+    "preset": "imperial-burgundy",
     "fontStyle": "royal-moul",
     "showEnvelopeGate": true,
     "showCountdown": true,

@@ -1,19 +1,12 @@
-import fs from "fs";
-import path from "path";
 import defaultWeddings from "@/config/weddings.json";
+import { readJsonData } from "@/lib/storage";
 import type { WeddingRecord } from "@/config/types";
 
-const weddingsFilePath = path.join(process.cwd(), "src", "config", "weddings.json");
-
 export function getAllWeddings(): WeddingRecord[] {
-  try {
-    if (fs.existsSync(weddingsFilePath)) {
-      const parsed = JSON.parse(fs.readFileSync(weddingsFilePath, "utf8"));
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as WeddingRecord[];
-      }
-    }
-  } catch {}
+  const parsed = readJsonData<WeddingRecord[]>("weddings.json", defaultWeddings as WeddingRecord[]);
+  if (Array.isArray(parsed) && parsed.length > 0) {
+    return parsed;
+  }
   return defaultWeddings as WeddingRecord[];
 }
 

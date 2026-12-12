@@ -231,15 +231,29 @@ export default function AdminStudioDashboard() {
 
   const [activeSection, setActiveSection] = useState<SectionKey>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileViewMode, setMobileViewMode] = useState<"edit" | "preview">("edit");
   const [showLivePhone, setShowLivePhone] = useState(true);
   const [phoneSkipGate, setPhoneSkipGate] = useState(false);
   const [previewGuest, setPreviewGuest] = useState("ឯកឧត្តម ជា សុខា និងលោកជំទាវ");
 
   const [isDirty, setIsDirty] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<"saved" | "unsaved" | "saving" | "error">("saved");
   const [isSaving, setIsSaving] = useState(false);
   const [uploadingField, setUploadingField] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [guestFormError, setGuestFormError] = useState<string | null>(null);
+  const [rsvpFilter, setRsvpFilter] = useState<"all" | "attending" | "declined" | "no_reply">("all");
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
 
   // Command Search Modal
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -331,6 +345,7 @@ export default function AdminStudioDashboard() {
   const updateConfig = (next: WeddingData) => {
     setConfig(next);
     setIsDirty(true);
+    setSaveStatus("unsaved");
   };
 
   const updateTheme = (patch: Partial<ThemeSettings>) => {
@@ -350,13 +365,14 @@ export default function AdminStudioDashboard() {
     giftIdx?: number
   ) => {
     if (!file) return;
+    setUploadError(null);
     setUploadingField(field + (giftIdx ?? ""));
     try {
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: fd });
       const result = await res.json();
-      if (result.success && result.url) {
+      if (res.ok && result.success && result.url) {
         if (field === "heroImage") {
           updateConfig({ ...config, heroImage: result.url });
         } else if (field === "coupleImage") {
@@ -368,10 +384,14 @@ export default function AdminStudioDashboard() {
         }
         notify("បានបង្ហោះរូបភាពថ្មីជោគជ័យ! (Image uploaded)");
       } else {
-        notify(result.error || "បង្ហោះរូបភាពមិនបានជោគជ័យ");
+        const errText = result.error || "បង្ហោះរូបភាពមិនបានជោគជ័យ (Invalid image file)";
+        setUploadError(errText);
+        notify(errText, false);
       }
     } catch {
-      notify("មានបញ្ហាក្នុងការបង្ហោះរូបភាព");
+      const errText = "មានបញ្ហាក្នុងការបង្ហោះរូបភាព (Upload request failed)";
+      setUploadError(errText);
+      notify(errText, false);
     } finally {
       setUploadingField(null);
     }
@@ -383,9 +403,9 @@ export default function AdminStudioDashboard() {
     ? `${publicInviteUrl}?to=${encodeURIComponent(quickGuestName.trim())}`
     : publicInviteUrl;
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+  const notify = (text: string, ok = true) => {
+    setToast({ ok, text });
+    setTimeout(() => setToast(null), 3200);
   };
 
   const copyText = async (text: string, key: string, msg?: string) => {
@@ -419,6 +439,9 @@ export default function AdminStudioDashboard() {
       setConfig(target.data);
       setSavedSnapshot(target.data);
       setIsDirty(false);
+      setSaveStatus("saved");
+      setSaveError(null);
+      setFieldErrors({});
     }
   };
 
@@ -440,11 +463,42 @@ export default function AdminStudioDashboard() {
   const handleDiscard = () => {
     setConfig(savedSnapshot);
     setIsDirty(false);
+    setSaveStatus("saved");
+    setSaveError(null);
+    setFieldErrors({});
     notify("បានត្រឡប់ទៅទិន្នន័យដើមវិញ (Changes discarded)");
   };
 
+  const validateBeforeSave = (): boolean => {
+    const errs: Record<string, string> = {};
+    if (!config.couple.groom.km.trim()) {
+      errs.groomKm = "សូមបញ្ចូលឈ្មោះកូនកំលោះ (Groom Khmer name is required)";
+    }
+    if (!config.couple.bride.km.trim()) {
+      errs.brideKm = "សូមបញ្ចូលឈ្មោះកូនក្រមុំ (Bride Khmer name is required)";
+    }
+    if (!config.venue.name.km.trim()) {
+      errs.venueKm = "សូមបញ្ចូលឈ្មោះទីតាំងកម្មវិធី (Venue name is required)";
+    }
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      const firstErr = Object.values(errs)[0];
+      setSaveError(firstErr);
+      setSaveStatus("error");
+      if (errs.groomKm || errs.brideKm) setActiveSection("couple");
+      else if (errs.venueKm) setActiveSection("date-venue");
+      notify(firstErr, false);
+      return false;
+    }
+    setSaveError(null);
+    return true;
+  };
+
   const handleSave = async () => {
+    if (!validateBeforeSave()) return;
     setIsSaving(true);
+    setSaveStatus("saving");
+    setSaveError(null);
     try {
       const res = await fetch("/api/weddings", {
         method: "POST",
@@ -452,36 +506,95 @@ export default function AdminStudioDashboard() {
         body: JSON.stringify({
           action: "update",
           slug: selectedSlug,
-          title: `អាពាហ៍ពិពាហ៍ ${config.couple.groom.km} & ${config.couple.bride.km}`,
+          title: `អាពាហ៍ពិពាហ៍ ${config.couple.groom.km.trim()} & ${config.couple.bride.km.trim()}`,
           data: config,
         }),
       });
       const result = await res.json();
-      if (result.success && Array.isArray(result.weddings)) {
+      if (!res.ok || !result.success) {
+        const msg = result?.error || `Save failed (HTTP ${res.status})`;
+        setSaveError(msg);
+        setSaveStatus("error");
+        notify(msg, false);
+        return;
+      }
+
+      if (Array.isArray(result.weddings)) {
         setWeddings(result.weddings);
       }
 
       const current = weddings.find((w) => w.slug === selectedSlug);
       if (current?.active) {
-        await fetch("/api/config", {
+        const cfgRes = await fetch("/api/config", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(config),
         });
+        if (!cfgRes.ok) {
+          setSaveError("បានរក្សាទុកក្នុងធៀបការ ប៉ុន្តែមិនអាច Sync ទៅ config ដើមបានទេ");
+          setSaveStatus("error");
+          notify("Sync active config failed", false);
+          return;
+        }
       }
       setSavedSnapshot(config);
       setIsDirty(false);
+      setSaveStatus("saved");
       notify("បានរក្សាទុកការរចនា និងទិន្នន័យដោយជោគជ័យ! (Saved)");
     } catch {
-      notify("មានបញ្ហាក្នុងការរក្សាទុក");
+      const msg = "មានបញ្ហាការតភ្ជាប់ — ទិន្នន័យត្រូវបានរក្សាទុកលើទម្រង់ សូមព្យាយាមរក្សាទុកម្តងទៀត (Save failed — form values preserved)";
+      setSaveError(msg);
+      setSaveStatus("error");
+      notify(msg, false);
     } finally {
       setIsSaving(false);
     }
   };
 
+  const handleDeleteWedding = (slugToDelete: string, title: string) => {
+    if (weddings.length <= 1) {
+      notify("មិនអាចលុបធៀបការចុងក្រោយក្នុងប្រព័ន្ធបានទេ", false);
+      return;
+    }
+    setConfirmDialog({
+      title: "បញ្ជាក់ការលុបធៀបការ (Confirm Delete Event)",
+      description: `តើលោកអ្នកពិតជាចង់លុប "${title}" (/invite/${slugToDelete}) មែនទេ? តំណភ្ជាប់នេះនឹងលែងដំណើរការទៀតហើយ។`,
+      confirmLabel: "លុបធៀបការ (Delete)",
+      onConfirm: async () => {
+        try {
+          const res = await fetch("/api/weddings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "delete", slug: slugToDelete }),
+          });
+          const result = await res.json();
+          if (res.ok && result.success && Array.isArray(result.weddings)) {
+            setWeddings(result.weddings);
+            const nextActive = result.weddings.find((w: WeddingRecord) => w.active) || result.weddings[0];
+            if (nextActive) {
+              setSelectedSlug(nextActive.slug);
+              setConfig(nextActive.data);
+              setSavedSnapshot(nextActive.data);
+              setIsDirty(false);
+            }
+            notify("បានលុបធៀបការដោយជោគជ័យ");
+          } else {
+            notify(result?.error || "មិនអាចលុបធៀបការបានទេ", false);
+          }
+        } catch {
+          notify("មានបញ្ហាក្នុងការលុបធៀបការ", false);
+        }
+      },
+    });
+  };
+
   const handleCreateWeddingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newGroomKm.trim() || !newBrideKm.trim()) return;
+    setCreateError(null);
+    if (!newGroomKm.trim() || !newBrideKm.trim()) {
+      setCreateError("សូមបញ្ចូលឈ្មោះកូនកំលោះ និងកូនក្រមុំទាំងពីរ (Both Khmer names are required)");
+      return;
+    }
     const rawSlug =
       newSlugInput.trim() ||
       `${newGroomEn || "groom"}-${newBrideEn || "bride"}`
@@ -524,37 +637,58 @@ export default function AdminStudioDashboard() {
         }),
       });
       const result = await res.json();
-      if (result.success) {
+      if (res.ok && result.success) {
         setWeddings(result.weddings);
         setSelectedSlug(result.wedding.slug);
         setConfig(newData);
         setSavedSnapshot(newData);
         setIsDirty(false);
         setNewModalOpen(false);
+        setCreateError(null);
         setNewGroomKm("");
         setNewBrideKm("");
         setNewGroomEn("");
         setNewBrideEn("");
         setNewSlugInput("");
         notify(`បានបង្កើតធៀបការថ្មី៖ /invite/${result.wedding.slug}`);
+      } else {
+        setCreateError(result?.error || "មិនអាចបង្កើតធៀបការថ្មីបានទេ");
       }
-    } catch {}
+    } catch {
+      setCreateError("មានបញ្ហាការតភ្ជាប់ — សូមព្យាយាមម្តងទៀត");
+    }
   };
 
-  const persistGuests = async (updated: GuestRecord[]) => {
+  const persistGuests = async (updated: GuestRecord[]): Promise<boolean> => {
+    const previous = guests;
     setGuests(updated);
     try {
-      await fetch("/api/guests", {
+      const res = await fetch("/api/guests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updated),
       });
-    } catch {}
+      const result = await res.json();
+      if (!res.ok || !result.success) {
+        setGuests(previous);
+        notify(result?.error || "មិនអាចរក្សាទុកបញ្ជីភ្ញៀវបានទេ", false);
+        return false;
+      }
+      return true;
+    } catch {
+      setGuests(previous);
+      notify("មានបញ្ហាការតភ្ជាប់ — មិនអាចរក្សាទុកបញ្ជីភ្ញៀវបានទេ", false);
+      return false;
+    }
   };
 
-  const handleSaveQuickGuest = (e: React.FormEvent) => {
+  const handleSaveQuickGuest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickGuestName.trim()) return;
+    setGuestFormError(null);
+    if (!quickGuestName.trim()) {
+      setGuestFormError("សូមបញ្ចូលឈ្មោះភ្ញៀវជាមុនសិន (Guest name is required)");
+      return;
+    }
     const newGuest: GuestRecord = {
       id: "g-" + Date.now(),
       weddingSlug: selectedSlug,
@@ -563,32 +697,54 @@ export default function AdminStudioDashboard() {
       sent: false,
       createdAt: new Date().toISOString(),
     };
-    persistGuests([newGuest, ...guests]);
-    setPreviewGuest(quickGuestName.trim());
-    setQuickGuestName("");
-    notify("បានបន្ថែមឈ្មោះភ្ញៀវ និងបង្កើត Link ផ្ទាល់ខ្លួន!");
+    const ok = await persistGuests([newGuest, ...guests]);
+    if (ok) {
+      setPreviewGuest(quickGuestName.trim());
+      setQuickGuestName("");
+      notify("បានបន្ថែមឈ្មោះភ្ញៀវ និងបង្កើត Link ផ្ទាល់ខ្លួន!");
+    }
   };
 
   const toggleGuestSent = (id: string) => {
     persistGuests(guests.map((g) => (g.id === id ? { ...g, sent: !g.sent } : g)));
   };
 
-  const deleteGuest = (id: string) => {
-    persistGuests(guests.filter((g) => g.id !== id));
-    notify("បានលុបឈ្មោះភ្ញៀវ");
+  const deleteGuest = (guest: GuestRecord) => {
+    setConfirmDialog({
+      title: "បញ្ជាក់ការលុបឈ្មោះភ្ញៀវ (Confirm Delete Guest)",
+      description: `តើលោកអ្នកពិតជាចង់លុប "${guest.name}" ចេញពីបញ្ជីភ្ញៀវមែនទេ?`,
+      confirmLabel: "លុបភ្ញៀវ (Delete)",
+      onConfirm: async () => {
+        const ok = await persistGuests(guests.filter((g) => g.id !== guest.id));
+        if (ok) notify("បានលុបឈ្មោះភ្ញៀវ");
+      },
+    });
   };
 
-  const handleDeleteRsvp = async (id: string) => {
-    const res = await fetch("/api/rsvp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "delete", id }),
+  const handleDeleteRsvp = (rsvp: RsvpRecord) => {
+    setConfirmDialog({
+      title: "បញ្ជាក់ការលុបការឆ្លើយតប RSVP (Confirm Delete RSVP)",
+      description: `តើលោកអ្នកពិតជាចង់លុបការឆ្លើយតប និងពាក្យជូនពររបស់ "${rsvp.guestName}" មែនទេ?`,
+      confirmLabel: "លុប RSVP (Delete)",
+      onConfirm: async () => {
+        try {
+          const res = await fetch("/api/rsvp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "delete", id: rsvp.id }),
+          });
+          const result = await res.json();
+          if (res.ok && result.success) {
+            setRsvps((prev) => prev.filter((r) => r.id !== rsvp.id));
+            notify("បានលុបទិន្នន័យ RSVP");
+          } else {
+            notify(result?.error || "មិនអាចលុប RSVP បានទេ", false);
+          }
+        } catch {
+          notify("មានបញ្ហាក្នុងការលុប RSVP", false);
+        }
+      },
     });
-    const result = await res.json();
-    if (result.success) {
-      setRsvps((prev) => prev.filter((r) => r.id !== id));
-      notify("បានលុបទិន្នន័យ RSVP");
-    }
   };
 
   const handleLogout = async () => {
@@ -650,17 +806,40 @@ export default function AdminStudioDashboard() {
     return score;
   }, [newPwd]);
 
-  // Metrics & Readiness Score
+  // Metrics & Readiness Score (strictly scoped to selected wedding slug)
   const eventGuests = useMemo(
-    () => guests.filter((g) => !g.weddingSlug || g.weddingSlug === selectedSlug),
+    () => guests.filter((g) => g.weddingSlug === selectedSlug),
     [guests, selectedSlug]
   );
 
+  // Lookup map from normalized guest name -> latest RSVP for this wedding
+  const rsvpByGuestName = useMemo(() => {
+    const map = new Map<string, RsvpRecord>();
+    for (const r of rsvps) {
+      const key = r.guestName.trim().toLowerCase();
+      if (!map.has(key)) map.set(key, r);
+    }
+    return map;
+  }, [rsvps]);
+
+  const getGuestRsvpStatus = (guestName: string): { status: "attending" | "declined" | "no_reply"; record?: RsvpRecord } => {
+    const rec = rsvpByGuestName.get(guestName.trim().toLowerCase());
+    if (!rec) return { status: "no_reply" };
+    return { status: rec.attending === "no" ? "declined" : "attending", record: rec };
+  };
+
   const filteredGuests = useMemo(() => {
-    if (!guestSearch.trim()) return eventGuests;
-    const q = guestSearch.trim().toLowerCase();
-    return eventGuests.filter((g) => g.name.toLowerCase().includes(q));
-  }, [eventGuests, guestSearch]);
+    return eventGuests.filter((g) => {
+      if (guestSearch.trim() && !g.name.toLowerCase().includes(guestSearch.trim().toLowerCase())) {
+        return false;
+      }
+      if (rsvpFilter !== "all") {
+        const { status } = getGuestRsvpStatus(g.name);
+        if (status !== rsvpFilter) return false;
+      }
+      return true;
+    });
+  }, [eventGuests, guestSearch, rsvpFilter, rsvpByGuestName]);
 
   const metrics = useMemo(() => {
     const totalGuests = eventGuests.length;
@@ -669,7 +848,17 @@ export default function AdminStudioDashboard() {
 
     const attendingList = rsvps.filter((r) => r.attending === "yes");
     const declinedList = rsvps.filter((r) => r.attending === "no");
-    const confirmedHeads = attendingList.reduce((acc, r) => acc + (r.guestsCount || 1), 0);
+    const confirmedSeats = attendingList.reduce((acc, r) => acc + (r.guestsCount || 0), 0);
+
+    let guestAttending = 0;
+    let guestDeclined = 0;
+    let guestNoReply = 0;
+    for (const g of eventGuests) {
+      const rec = rsvpByGuestName.get(g.name.trim().toLowerCase());
+      if (!rec) guestNoReply++;
+      else if (rec.attending === "no") guestDeclined++;
+      else guestAttending++;
+    }
 
     const diffMs = new Date(config.date).getTime() - Date.now();
     const daysLeft = isNaN(diffMs) ? 0 : Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
@@ -690,12 +879,16 @@ export default function AdminStudioDashboard() {
       totalRsvps: rsvps.length,
       attendingCount: attendingList.length,
       declinedCount: declinedList.length,
-      confirmedHeads,
+      confirmedSeats,
+      confirmedHeads: confirmedSeats,
+      guestAttending,
+      guestDeclined,
+      guestNoReply,
       daysLeft,
       checklist,
       readinessPct,
     };
-  }, [eventGuests, rsvps, config]);
+  }, [eventGuests, rsvps, rsvpByGuestName, config]);
 
   const currentWedding = weddings.find((w) => w.slug === selectedSlug);
 
@@ -795,21 +988,34 @@ export default function AdminStudioDashboard() {
             </option>
           ))}
         </select>
-        <div className="mt-2.5 flex items-center justify-between text-[10px]">
+        <div className="mt-2.5 flex items-center justify-between gap-2 text-[10px]">
           <span className="font-mono text-[#7c845b] truncate">/invite/{selectedSlug}</span>
-          {currentWedding?.active ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Live
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={handleSetActive}
-              className="text-[#d9b15a] hover:underline cursor-pointer"
-            >
-              Set Active
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {currentWedding?.active ? (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Live
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSetActive}
+                className="text-[#d9b15a] hover:underline cursor-pointer"
+              >
+                Set Active
+              </button>
+            )}
+            {weddings.length > 1 && currentWedding && (
+              <button
+                type="button"
+                onClick={() => handleDeleteWedding(currentWedding.slug, currentWedding.title)}
+                className="p-1 rounded-md text-rose-400/80 hover:text-rose-200 hover:bg-rose-950/60 cursor-pointer"
+                title="Delete Event"
+                aria-label="Delete Event"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -887,10 +1093,13 @@ export default function AdminStudioDashboard() {
           href={`/invite/${selectedSlug}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#c4963f] via-[#f4dc96] to-[#c4963f] text-[#12160a] text-xs font-bold shadow-[0_6px_22px_rgba(217,177,90,0.3)] hover:brightness-105 transition-all"
+          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#141a0b] hover:bg-[#1e2611] border border-white/[0.1] text-[#faf6ed] text-xs font-semibold transition-colors"
         >
-          <ExternalLink className="w-3.5 h-3.5" />
-          <span>បើកធៀបការភ្ញៀវ</span>
+          <span className="flex items-center gap-2">
+            <ExternalLink className="w-3.5 h-3.5 text-[#d9b15a]" />
+            <span>បើកធៀបការភ្ញៀវ</span>
+          </span>
+          <ChevronRight className="w-3.5 h-3.5 text-[#7c845b]" />
         </a>
 
         <button
@@ -909,17 +1118,7 @@ export default function AdminStudioDashboard() {
   );
 
   return (
-    <div className="min-h-screen bg-[#090c05] text-[#faf6ed] flex relative overflow-x-hidden">
-      {/* Luxury Ambient Mesh Backdrops */}
-      <div
-        className="pointer-events-none fixed -top-24 left-1/3 w-[720px] h-[360px] rounded-full opacity-[0.16] blur-[130px]"
-        style={{ background: `radial-gradient(circle, ${activePalette.accent} 0%, transparent 70%)` }}
-      />
-      <div
-        className="pointer-events-none fixed bottom-0 right-0 w-[520px] h-[320px] rounded-full opacity-[0.09] blur-[120px]"
-        style={{ background: "radial-gradient(circle, #3d6328 0%, transparent 70%)" }}
-      />
-
+    <div className="min-h-screen bg-[#0c0f08] text-[#faf6ed] flex relative overflow-x-clip">
       {/* Hidden File Inputs for Photo Upload */}
       <input
         ref={heroUploadRef}
@@ -936,8 +1135,8 @@ export default function AdminStudioDashboard() {
         onChange={(e) => handleImageUpload(e.target.files?.[0], "coupleImage")}
       />
 
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:block w-[272px] shrink-0 sticky top-0 h-screen z-30">
+      {/* Desktop Fixed Sidebar (slimmer 244px so 1280px 3-column studio has zero overlap) */}
+      <aside className="hidden lg:block w-[244px] shrink-0 sticky top-0 h-screen z-30">
         {SidebarContent}
       </aside>
 
@@ -967,51 +1166,72 @@ export default function AdminStudioDashboard() {
 
       {/* Main Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Glass Command Header */}
-        <header className="sticky top-0 z-20 border-b border-white/[0.07] bg-[#0b0e06]/85 backdrop-blur-2xl px-4 sm:px-7 py-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+        {/* Top Quiet Studio Header — One Clear Gold Primary CTA (Save) + Live 4-State Save Pill */}
+        <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#0e1209]/92 backdrop-blur-xl px-3.5 sm:px-6 py-3">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-xl bg-[#141a0b] border border-[#d9b15a]/30 text-[#f7e4a8] cursor-pointer"
+                className="lg:hidden p-2 rounded-xl bg-[#151b0d] border border-white/[0.1] text-[#faf6ed] cursor-pointer shrink-0"
+                aria-label="Open menu"
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h1 className="font-moul text-sm sm:text-base text-[#f7e4a8]">
+                  <h1 className="font-moul text-sm sm:text-base text-[#faf6ed] truncate">
                     {activeNavMeta?.label || "ផ្ទាំងគ្រប់គ្រង"}
                   </h1>
+                  {/* 4-State Live Save Status Indicator */}
                   <span
-                    className="hidden sm:inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full border font-semibold"
-                    style={{
-                      backgroundColor: `${activePalette.accent}18`,
-                      borderColor: `${activePalette.accent}45`,
-                      color: activePalette.accentLight,
-                    }}
+                    role="status"
+                    aria-live="polite"
+                    className={`hidden sm:inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full border font-medium whitespace-nowrap ${
+                      saveStatus === "saving"
+                        ? "bg-amber-500/15 border-amber-400/35 text-amber-200"
+                        : saveStatus === "unsaved"
+                        ? "bg-amber-500/15 border-amber-400/40 text-amber-300"
+                        : saveStatus === "error"
+                        ? "bg-rose-500/15 border-rose-500/45 text-rose-200"
+                        : "bg-emerald-500/12 border-emerald-500/30 text-emerald-300"
+                    }`}
                   >
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: activePalette.accent }} />
-                    {activePalette.nameEn}
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        saveStatus === "saving"
+                          ? "bg-amber-300 animate-pulse"
+                          : saveStatus === "unsaved"
+                          ? "bg-amber-400"
+                          : saveStatus === "error"
+                          ? "bg-rose-400"
+                          : "bg-emerald-400"
+                      }`}
+                    />
+                    {saveStatus === "saving"
+                      ? "Saving…"
+                      : saveStatus === "unsaved"
+                      ? "Unsaved changes"
+                      : saveStatus === "error"
+                      ? "Save failed"
+                      : "Saved"}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#838c62]">
-                  {config.couple.groom.km} &amp; {config.couple.bride.km} ·{" "}
-                  <span className="font-mono text-[#a3ab7c]">/invite/{selectedSlug}</span>
+                <p className="text-[11px] text-[#8b946c] truncate">
+                  {config.couple.groom.km} &amp; {config.couple.bride.km}
                 </p>
               </div>
             </div>
 
-            {/* Right Command Controls */}
-            <div className="flex items-center gap-2">
-              {/* Command Palette Search Trigger */}
+            {/* Right Controls: Quiet secondary actions + ONE clear Gold Primary Action (Save) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setCmdOpen(true)}
-                className="hidden md:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#13180b] hover:bg-[#1a210f] border border-white/[0.08] text-xs text-[#8f986c] hover:text-[#f7e4a8] transition-colors cursor-pointer"
+                className="hidden 2xl:inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#141a0c] hover:bg-[#1b2310] border border-white/[0.08] text-xs text-[#8f986c] hover:text-[#faf6ed] transition-colors cursor-pointer"
               >
-                <Search className="w-3.5 h-3.5 text-[#d9b15a]" />
-                <span>ស្វែងរករហ័ស...</span>
+                <Search className="w-3.5 h-3.5" />
+                <span>ស្វែងរក...</span>
                 <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-[#a3ab7c] font-mono">
                   Ctrl K
                 </kbd>
@@ -1019,43 +1239,196 @@ export default function AdminStudioDashboard() {
 
               <button
                 type="button"
-                onClick={() => setShowLivePhone((v) => !v)}
-                className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                  showLivePhone
-                    ? "bg-[#1d2510] border-[#d9b15a]/45 text-[#f7e4a8]"
-                    : "bg-[#13180b] border-white/[0.08] text-[#9fa778] hover:text-white"
-                }`}
+                onClick={() => copyText(publicInviteUrl, "header-copy", "បានចម្លងតំណភ្ជាប់ភ្ញៀវ! (Link copied)")}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-[#141a0c] hover:bg-[#1c2411] border border-white/[0.1] text-[#e8e3d1] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                title="Copy Guest Link"
               >
-                <Smartphone className="w-3.5 h-3.5 text-[#d9b15a]" />
-                <span>{showLivePhone ? "Live Phone" : "Show Phone"}</span>
+                {copiedKey === "header-copy" ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-[#a8b087]" />
+                )}
+                <span className="hidden md:inline">{copiedKey === "header-copy" ? "Copied" : "Copy link"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowLivePhone((v) => !v)}
+                className="hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#141a0c] hover:bg-[#1c2411] border border-white/[0.1] text-[#e8e3d1] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#a8b087]" />
+                <span>{showLivePhone ? "Hide preview" : "Show preview"}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setReviewModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#151c0c] hover:bg-[#1f2812] border border-[#d9b15a]/35 text-[#f7e4a8] text-xs font-semibold transition-all cursor-pointer"
+                className="hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#141a0c] hover:bg-[#1c2411] border border-white/[0.1] text-[#e8e3d1] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+                title="Full Screen Preview"
               >
-                <Eye className="w-3.5 h-3.5 text-[#d9b15a]" />
-                <span className="hidden sm:inline">ពិនិត្យផ្ទាល់</span>
+                <Eye className="w-3.5 h-3.5 text-[#a8b087]" />
+                <span>Preview</span>
               </button>
 
+              {/* ONE clear Gold Primary Action */}
               <button
                 type="button"
                 onClick={handleSave}
                 disabled={isSaving}
-                className="inline-flex items-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl bg-gradient-to-r from-[#c4963f] via-[#f4dc96] to-[#c4963f] text-[#12160a] font-bold text-xs shadow-[0_6px_24px_rgba(217,177,90,0.35)] hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-[#bd903c] via-[#ebd08a] to-[#bd903c] text-[#141a0d] font-bold text-xs whitespace-nowrap shadow-[0_4px_16px_rgba(0,0,0,0.35)] hover:brightness-105 active:scale-95 transition-all cursor-pointer disabled:opacity-60"
               >
-                <Save className="w-3.5 h-3.5" />
+                <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>{isSaving ? "កំពុងរក្សាទុក..." : "រក្សាទុក"}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile / Tablet Inline Bar: Save Status + Edit / Preview Segmented Switch */}
+          <div className="xl:hidden mt-2.5 pt-2.5 border-t border-white/[0.06] flex items-center justify-between gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-medium truncate ${
+                saveStatus === "saving"
+                  ? "text-amber-200"
+                  : saveStatus === "unsaved"
+                  ? "text-amber-300"
+                  : saveStatus === "error"
+                  ? "text-rose-300"
+                  : "text-emerald-300"
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  saveStatus === "saving"
+                    ? "bg-amber-300 animate-pulse"
+                    : saveStatus === "unsaved"
+                    ? "bg-amber-400"
+                    : saveStatus === "error"
+                    ? "bg-rose-400"
+                    : "bg-emerald-400"
+                }`}
+              />
+              {saveStatus === "saving"
+                ? "Saving…"
+                : saveStatus === "unsaved"
+                ? "Unsaved changes"
+                : saveStatus === "error"
+                ? "Save failed"
+                : "Saved"}
+            </span>
+
+            <div
+              role="tablist"
+              aria-label="Mobile studio mode"
+              className="inline-flex items-center rounded-xl bg-[#0a0d06] border border-white/[0.1] p-0.5 shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileViewMode === "edit"}
+                onClick={() => setMobileViewMode("edit")}
+                className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                  mobileViewMode === "edit"
+                    ? "bg-[#242d16] text-[#faf6ed]"
+                    : "text-[#8b946c] hover:text-white"
+                }`}
+              >
+                កែសម្រួល (Edit)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileViewMode === "preview"}
+                onClick={() => setMobileViewMode("preview")}
+                className={`px-3 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                  mobileViewMode === "preview"
+                    ? "bg-[#242d16] text-[#faf6ed]"
+                    : "text-[#8b946c] hover:text-white"
+                }`}
+              >
+                ពិនិត្យ (Preview)
               </button>
             </div>
           </div>
         </header>
 
-        {/* Main Studio Canvas + Docked Live iPhone */}
-        <div className="flex-1 px-4 sm:px-7 py-6 pb-24">
-          <div className="max-w-[1460px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-            <div className={showLivePhone ? "xl:col-span-8 space-y-6" : "xl:col-span-12 space-y-6"}>
+        {/* Main Studio Canvas + Zero-Overlap Side-by-Side Phone Preview (Desktop) / Inline Preview (Mobile) */}
+        <div className="flex-1 px-3.5 sm:px-6 py-5 sm:py-6 pb-24">
+          {saveError && (
+            <div
+              role="alert"
+              className="max-w-[1440px] mx-auto mb-5 rounded-2xl border border-rose-500/45 bg-rose-950/60 px-4 py-3 text-xs font-medium text-rose-200 flex items-center justify-between gap-3"
+            >
+              <span>⚠ {saveError}</span>
+              <button
+                type="button"
+                onClick={() => setSaveError(null)}
+                className="p-1 rounded hover:bg-white/10 text-rose-200 cursor-pointer shrink-0"
+                aria-label="Dismiss error"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Mobile Inline Preview Mode (< xl when mobileViewMode === "preview") */}
+          {mobileViewMode === "preview" && (
+            <div className="xl:hidden max-w-md mx-auto space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#faf6ed] flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  Live Phone Preview
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPhoneSkipGate((v) => !v)}
+                    className="px-2.5 py-1 rounded-lg bg-[#161d0d] border border-white/[0.12] text-[11px] font-medium text-[#faf6ed] cursor-pointer"
+                  >
+                    {phoneSkipGate ? "មើលគម្រប (Cover)" : "មើលខាងក្នុង (Hero)"}
+                  </button>
+                  <a
+                    href={`/invite/${selectedSlug}${previewGuest ? `?to=${encodeURIComponent(previewGuest)}` : ""}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161d0d] border border-white/[0.12] text-[11px] font-medium text-[#d9b15a]"
+                  >
+                    <span>បើកផ្ទាំងពេញ</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+
+              <div className="w-full h-[640px] rounded-[34px] p-2 bg-[#1b2211] border border-white/[0.14] shadow-2xl overflow-hidden">
+                <div className="relative w-full h-full rounded-[26px] overflow-y-auto overflow-x-hidden bg-[#141a0d]">
+                  <WeddingInvitationView
+                    key={`mob-${selectedSlug}-${themeSettings.preset}-${phoneSkipGate ? "open" : "gate"}`}
+                    initialConfig={config}
+                    weddingSlug={selectedSlug}
+                    previewGuestName={previewGuest}
+                    skipGate={phoneSkipGate}
+                    isEmbeddedPreview={true}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#14190d] border border-white/[0.08]">
+                <span className="text-[11px] text-[#8b946c] shrink-0">ភ្ញៀវសាកល្បង៖</span>
+                <input
+                  type="text"
+                  value={previewGuest}
+                  onChange={(e) => setPreviewGuest(e.target.value)}
+                  className="flex-1 bg-transparent text-xs text-[#faf6ed] focus:outline-none min-w-0"
+                />
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`max-w-[1440px] mx-auto grid grid-cols-1 gap-6 items-start ${
+              showLivePhone ? "xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_364px]" : ""
+            } ${mobileViewMode === "preview" ? "hidden xl:grid" : ""}`}
+          >
+            <div className="min-w-0 space-y-6">
               {/* =========================================================
                   SECTION 1: EXECUTIVE OVERVIEW DASHBOARD
                  ========================================================= */}
@@ -1067,146 +1440,150 @@ export default function AdminStudioDashboard() {
                   transition={{ duration: 0.3 }}
                   className="space-y-6"
                 >
-                  {/* Hero Command Card with Metallic Gradient Frame */}
-                  <div className="p-[1px] rounded-3xl bg-gradient-to-br from-[#d9b15a]/55 via-[#d9b15a]/15 to-white/[0.06] shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
-                    <div className="relative overflow-hidden rounded-[23px] bg-gradient-to-br from-[#19200e] via-[#12170a] to-[#0d1107] p-6 sm:p-7">
-                      <div className="absolute -right-14 -top-14 w-64 h-64 rounded-full bg-[#d9b15a]/10 blur-3xl pointer-events-none" />
-                      <div className="relative z-10 flex flex-col gap-5">
-                        <div className="flex flex-wrap items-start justify-between gap-4">
-                          <div className="flex items-center gap-4">
-                            <img
-                              src={config.heroImage || "/img/hero-1280.webp"}
-                              alt=""
-                              className="w-16 h-16 rounded-2xl object-cover border border-[#d9b15a]/50 shadow-lg hidden sm:block"
-                            />
-                            <div>
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-bold text-emerald-300 mb-2">
-                                <ShieldCheck className="w-3 h-3" />
-                                Clean Public Guest Link · ភ្ញៀវមើលបានតែធៀបការ
-                              </div>
-                              <h2 className="font-moul text-xl sm:text-2xl gold-foil">
-                                {config.couple.groom.km} &amp; {config.couple.bride.km}
-                              </h2>
-                              <p className="text-xs text-[#9fa778] mt-1">
-                                {config.venue.name.km} · នៅសល់{" "}
-                                <strong className="text-[#f7e4a8]">{metrics.daysLeft} ថ្ងៃ</strong>
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setActiveSection("design")}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#202912] hover:bg-[#2a3517] border border-[#d9b15a]/40 text-xs font-semibold text-[#f7e4a8] cursor-pointer transition-colors"
-                            >
-                              <Palette className="w-3.5 h-3.5 text-[#d9b15a]" />
-                              <span>កែពណ៌ &amp; រចនា</span>
-                            </button>
-                            <a
-                              href={`/invite/${selectedSlug}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#c4963f] via-[#f0d589] to-[#c4963f] text-[#12160a] text-xs font-bold shadow-md hover:brightness-105"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                              <span>បើកធៀបការ</span>
-                            </a>
+                  {/* Quiet Studio Hero Card */}
+                  <div className="rounded-3xl border border-white/[0.08] bg-[#14190d] p-5 sm:p-6 shadow-lg">
+                    <div className="flex flex-col gap-4">
+                      <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <img
+                            src={config.coupleImage || config.heroImage || "/img/hero-1280.webp"}
+                            alt=""
+                            className="w-14 h-14 rounded-2xl object-cover border border-white/[0.12] hidden sm:block shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300 mb-1">
+                              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                              Public Guest Link · គ្មានប៊ូតុង Admin
+                            </span>
+                            <h2 className="font-moul text-lg sm:text-xl text-[#f3dfa6] break-words">
+                              {config.couple.groom.km} &amp; {config.couple.bride.km}
+                            </h2>
+                            <p className="text-xs text-[#959e74] mt-0.5 break-words">
+                              {config.venue.name.km} · នៅសល់{" "}
+                              <strong className="text-[#faf6ed]">{metrics.daysLeft} ថ្ងៃ</strong>
+                            </p>
                           </div>
                         </div>
 
-                        {/* Clean Guest URL Bar */}
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2 rounded-2xl bg-[#090c05]/90 border border-white/[0.08]">
-                          <div className="flex-1 flex items-center gap-2 px-3 py-1.5 min-w-0">
-                            <Link2 className="w-4 h-4 text-[#d9b15a] shrink-0" />
-                            <span className="font-mono text-xs text-[#f0dca0] truncate">{publicInviteUrl}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => copyText(publicInviteUrl, "hero-copy", "បានចម្លងតំណភ្ជាប់ភ្ញៀវ!")}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#d9b15a] text-[#12160a] text-xs font-bold cursor-pointer hover:brightness-110"
-                            >
-                              {copiedKey === "hero-copy" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                              <span>ចម្លង Link</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                copyText(
-                                  buildShareMessage("", publicInviteUrl),
-                                  "hero-msg",
-                                  "បានចម្លងសារអញ្ជើញខ្មែរ + Link!"
-                                )
-                              }
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1b230e] hover:bg-[#252f13] border border-[#d9b15a]/30 text-[#f7e4a8] text-xs font-semibold cursor-pointer"
-                            >
-                              <Share2 className="w-3.5 h-3.5 text-[#d9b15a]" />
-                              <span>សារ + Link</span>
-                            </button>
-                            <a
-                              href={`https://t.me/share/url?url=${encodeURIComponent(publicInviteUrl)}&text=${encodeURIComponent(buildShareMessage("", publicInviteUrl))}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 text-xs font-semibold"
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Telegram</span>
-                            </a>
-                          </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveSection("design")}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1c2312] hover:bg-[#252f17] border border-white/[0.1] text-xs font-medium text-[#faf6ed] cursor-pointer transition-colors"
+                          >
+                            <Palette className="w-3.5 h-3.5 text-[#cfa552]" />
+                            <span>កែពណ៌ &amp; រចនា</span>
+                          </button>
+                          <a
+                            href={`/invite/${selectedSlug}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1c2312] hover:bg-[#252f17] border border-white/[0.1] text-xs font-medium text-[#faf6ed] transition-colors"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 text-[#cfa552]" />
+                            <span>បើកធៀបការ</span>
+                          </a>
+                        </div>
+                      </div>
+
+                      {/* Clean Guest URL Bar */}
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2 rounded-2xl bg-[#0c0f08] border border-white/[0.08]">
+                        <div className="flex-1 flex items-center gap-2 px-3 py-1.5 min-w-0">
+                          <Link2 className="w-4 h-4 text-[#8f986c] shrink-0" />
+                          <span className="font-mono text-xs text-[#dfd5b6] truncate">{publicInviteUrl}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => copyText(publicInviteUrl, "hero-copy", "បានចម្លងតំណភ្ជាប់ភ្ញៀវ!")}
+                            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                              copiedKey === "hero-copy"
+                                ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-200"
+                                : "bg-[#1d2412] hover:bg-[#273118] border-white/[0.12] text-[#faf6ed]"
+                            }`}
+                          >
+                            {copiedKey === "hero-copy" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5 text-[#cfa552]" />}
+                            <span>{copiedKey === "hero-copy" ? "បានចម្លង!" : "Copy link"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              copyText(
+                                buildShareMessage("", publicInviteUrl),
+                                "hero-msg",
+                                "បានចម្លងសារអញ្ជើញខ្មែរ + Link!"
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#181f0f] hover:bg-[#232d16] border border-white/[0.08] text-[#e8e3d1] text-xs font-medium cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5 text-[#8f986c]" />
+                            <span>សារ + Link</span>
+                          </button>
+                          <a
+                            href={`https://t.me/share/url?url=${encodeURIComponent(publicInviteUrl)}&text=${encodeURIComponent(buildShareMessage("", publicInviteUrl))}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-sky-200 text-xs font-medium"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Telegram</span>
+                          </a>
                         </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* Executive KPI Cards with Visual Radial Progress Rings */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="rounded-2xl border border-white/[0.08] bg-[#12170a]/95 p-5 shadow-[inset_0_1px_0_rgba(255,244,210,0.05)] flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-[11px] text-[#8f986c] font-medium">បានផ្ញើជូនភ្ញៀវ</p>
-                        <p className="font-serif-en text-3xl font-bold text-emerald-300 mt-1">
-                          {metrics.sentGuests}/{metrics.totalGuests}
-                        </p>
-                        <p className="text-[10px] text-[#6d7650] mt-0.5">Links Dispatched</p>
+                  {/* 4 Spacious Studio KPI Cards — Confirmed Seats Clearly Separated from Number of Replies */}
+                  <div className={`grid grid-cols-1 sm:grid-cols-2 ${showLivePhone ? "2xl:grid-cols-4" : "lg:grid-cols-4"} gap-4`}>
+                    <div className="rounded-2xl border border-white/[0.08] bg-[#14190d] p-5 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-[#959e74] font-medium">កៅអីបញ្ជាក់ (Confirmed Seats)</span>
+                        <span className="w-8 h-8 rounded-lg bg-emerald-500/12 flex items-center justify-center text-emerald-300 shrink-0">
+                          <Users className="w-4 h-4" />
+                        </span>
                       </div>
-                      <RadialRing percent={metrics.sentPct} color="#34d399" label={`${metrics.sentPct}%`} />
+                      <div className="mt-3">
+                        <p className="font-serif-en text-3xl font-bold text-[#faf6ed]">{metrics.confirmedSeats}</p>
+                        <p className="text-[11px] text-[#7c845b] mt-0.5">
+                          ភ្ញៀវចូលរួមសរុប (Attending seats)
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="rounded-2xl border border-white/[0.08] bg-[#12170a]/95 p-5 shadow-[inset_0_1px_0_rgba(255,244,210,0.05)] flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-[11px] text-[#8f986c] font-medium">ភាពរួចរាល់ធៀបការ</p>
-                        <p className="font-serif-en text-3xl font-bold text-[#f7e4a8] mt-1">
-                          {metrics.readinessPct}%
-                        </p>
-                        <p className="text-[10px] text-[#6d7650] mt-0.5">Ready to Publish</p>
-                      </div>
-                      <RadialRing percent={metrics.readinessPct} color="#d9b15a" label="✓" />
-                    </div>
-
-                    <div className="rounded-2xl border border-white/[0.08] bg-[#12170a]/95 p-5 shadow-[inset_0_1px_0_rgba(255,244,210,0.05)] flex flex-col justify-between">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-[#8f986c] font-medium">បញ្ជាក់ចូលរួម (RSVP)</span>
-                        <span className="w-8 h-8 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-300">
+                    <div className="rounded-2xl border border-white/[0.08] bg-[#14190d] p-5 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs text-[#959e74] font-medium">ការឆ្លើយតប (Replies)</span>
+                        <span className="w-8 h-8 rounded-lg bg-[#1e2613] flex items-center justify-center text-[#cfa552] shrink-0">
                           <MessageSquareHeart className="w-4 h-4" />
                         </span>
                       </div>
-                      <div className="mt-2">
-                        <p className="font-serif-en text-3xl font-bold text-[#f7e4a8]">{metrics.confirmedHeads}</p>
-                        <p className="text-[10px] text-[#6d7650] mt-0.5">{metrics.attendingCount} គ្រួសារចូលរួម</p>
+                      <div className="mt-3">
+                        <p className="font-serif-en text-3xl font-bold text-[#faf6ed]">{metrics.totalRsvps}</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="text-emerald-300 font-medium">✓ {metrics.attendingCount} ចូលរួម</span>
+                          <span className="text-rose-300 font-medium">✕ {metrics.declinedCount} មិនចូលរួម</span>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-white/[0.08] bg-[#12170a]/95 p-5 shadow-[inset_0_1px_0_rgba(255,244,210,0.05)] flex flex-col justify-between">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] text-[#8f986c] font-medium">រាប់ថយក្រោយ</span>
-                        <span className="w-8 h-8 rounded-lg bg-[#202811] flex items-center justify-center text-[#d9b15a]">
-                          <Calendar className="w-4 h-4" />
-                        </span>
+                    <div className="rounded-2xl border border-white/[0.08] bg-[#14190d] p-5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs text-[#959e74] font-medium">មិនទាន់ឆ្លើយតប (No reply)</p>
+                        <p className="font-serif-en text-3xl font-bold text-[#faf6ed] mt-1">{metrics.guestNoReply}</p>
+                        <p className="text-[11px] text-[#7c845b] mt-0.5">
+                          បានផ្ញើ {metrics.sentGuests}/{metrics.totalGuests} ភ្ញៀវ
+                        </p>
                       </div>
-                      <div className="mt-2">
-                        <p className="font-serif-en text-3xl font-bold text-[#f7e4a8]">{metrics.daysLeft}</p>
-                        <p className="text-[10px] text-[#6d7650] mt-0.5">ថ្ងៃដល់ថ្ងៃមង្គលការ</p>
+                      <RadialRing percent={metrics.sentPct} size={56} stroke={4.5} color="#34d399" label={`${metrics.sentPct}%`} />
+                    </div>
+
+                    <div className="rounded-2xl border border-white/[0.08] bg-[#14190d] p-5 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs text-[#959e74] font-medium">រាប់ថយក្រោយ (Countdown)</p>
+                        <p className="font-serif-en text-3xl font-bold text-[#faf6ed] mt-1">{metrics.daysLeft}</p>
+                        <p className="text-[11px] text-[#7c845b] mt-0.5">ថ្ងៃ · រួចរាល់ {metrics.readinessPct}%</p>
                       </div>
+                      <RadialRing percent={metrics.readinessPct} size={56} stroke={4.5} color="#cfa552" label="✓" />
                     </div>
                   </div>
 
@@ -1596,18 +1973,24 @@ export default function AdminStudioDashboard() {
                     <div className="rounded-2xl bg-[#0c1006] border border-white/[0.07] p-5 space-y-3.5">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-[#d9b15a]">🤵 កូនកំលោះ (The Groom)</h3>
                       <div>
-                        <label className="block text-[11px] text-[#9fa778] mb-1">ឈ្មោះភាសាខ្មែរ</label>
+                        <label className="block text-[11px] text-[#9fa778] mb-1">ឈ្មោះភាសាខ្មែរ *</label>
                         <input
                           type="text"
                           value={config.couple.groom.km}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            setFieldErrors((prev) => ({ ...prev, groomKm: "" }));
                             updateConfig({
                               ...config,
                               couple: { ...config.couple, groom: { ...config.couple.groom, km: e.target.value } },
-                            })
-                          }
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#141a0b] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#d9b15a]"
+                            });
+                          }}
+                          className={`w-full px-3.5 py-2.5 rounded-xl bg-[#141a0b] border text-sm text-white focus:outline-none ${
+                            fieldErrors.groomKm ? "border-rose-500" : "border-white/[0.1] focus:border-[#d9b15a]"
+                          }`}
                         />
+                        {fieldErrors.groomKm && (
+                          <p className="text-[11px] text-rose-300 mt-1">{fieldErrors.groomKm}</p>
+                        )}
                       </div>
                       <div>
                         <label className="block text-[11px] text-[#9fa778] mb-1">English Name</label>
@@ -1658,18 +2041,24 @@ export default function AdminStudioDashboard() {
                     <div className="rounded-2xl bg-[#0c1006] border border-white/[0.07] p-5 space-y-3.5">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-[#d9b15a]">👰 កូនក្រមុំ (The Bride)</h3>
                       <div>
-                        <label className="block text-[11px] text-[#9fa778] mb-1">ឈ្មោះភាសាខ្មែរ</label>
+                        <label className="block text-[11px] text-[#9fa778] mb-1">ឈ្មោះភាសាខ្មែរ *</label>
                         <input
                           type="text"
                           value={config.couple.bride.km}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            setFieldErrors((prev) => ({ ...prev, brideKm: "" }));
                             updateConfig({
                               ...config,
                               couple: { ...config.couple, bride: { ...config.couple.bride, km: e.target.value } },
-                            })
-                          }
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#141a0b] border border-white/[0.1] text-sm text-white focus:outline-none focus:border-[#d9b15a]"
+                            });
+                          }}
+                          className={`w-full px-3.5 py-2.5 rounded-xl bg-[#141a0b] border text-sm text-white focus:outline-none ${
+                            fieldErrors.brideKm ? "border-rose-500" : "border-white/[0.1] focus:border-[#d9b15a]"
+                          }`}
                         />
+                        {fieldErrors.brideKm && (
+                          <p className="text-[11px] text-rose-300 mt-1">{fieldErrors.brideKm}</p>
+                        )}
                       </div>
                       <div>
                         <label className="block text-[11px] text-[#9fa778] mb-1">English Name</label>
@@ -1746,6 +2135,21 @@ export default function AdminStudioDashboard() {
 
                   {/* Custom Photo Upload + Presets */}
                   <div className="space-y-4">
+                    {uploadError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-rose-500/45 bg-rose-950/60 px-4 py-2.5 text-xs text-rose-200 flex items-center justify-between gap-2"
+                      >
+                        <span>⚠ {uploadError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setUploadError(null)}
+                          className="p-0.5 hover:bg-white/10 rounded cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#f7e4a8] flex items-center gap-2">
                         <ImageIcon className="w-4 h-4 text-[#d9b15a]" /> រូបភាពគម្រប &amp; រូបគូស្វាមីភរិយា
@@ -2193,33 +2597,67 @@ export default function AdminStudioDashboard() {
                     </Link>
                   </div>
 
-                  <form onSubmit={handleSaveQuickGuest} className="flex flex-col sm:flex-row gap-2.5">
-                    <input
-                      type="text"
-                      value={quickGuestName}
-                      onChange={(e) => setQuickGuestName(e.target.value)}
-                      placeholder="បញ្ចូលឈ្មោះភ្ញៀវថ្មី (ឧ. លោក សុខ ដារ៉ា និងភរិយា)"
-                      className="flex-1 px-4 py-2.5 rounded-xl bg-[#0c1006] border border-white/[0.1] text-sm text-white placeholder-[#68714d]"
-                      required
-                    />
-                    <select
-                      value={quickGuestCategory}
-                      onChange={(e) => setQuickGuestCategory(e.target.value as GuestRecord["category"])}
-                      className="px-3.5 py-2.5 rounded-xl bg-[#0c1006] border border-white/[0.1] text-xs text-[#f7e4a8]"
-                    >
-                      {Object.entries(CATEGORY_MAP).map(([k, v]) => (
-                        <option key={k} value={k} className="bg-[#12160a]">
-                          {v.labelKm}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="submit"
-                      className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#c4963f] via-[#f4dc96] to-[#c4963f] text-[#12160a] text-xs font-bold cursor-pointer"
-                    >
-                      + បន្ថែមភ្ញៀវ
-                    </button>
+                  <form onSubmit={handleSaveQuickGuest} noValidate className="space-y-2">
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                      <input
+                        type="text"
+                        value={quickGuestName}
+                        onChange={(e) => {
+                          setGuestFormError(null);
+                          setQuickGuestName(e.target.value);
+                        }}
+                        placeholder="បញ្ចូលឈ្មោះភ្ញៀវថ្មី (ឧ. លោក សុខ ដារ៉ា និងភរិយា)"
+                        className={`flex-1 px-4 py-2.5 rounded-xl bg-[#0c1006] border text-sm text-white placeholder-[#68714d] ${
+                          guestFormError ? "border-rose-500" : "border-white/[0.1]"
+                        }`}
+                      />
+                      <select
+                        value={quickGuestCategory}
+                        onChange={(e) => setQuickGuestCategory(e.target.value as GuestRecord["category"])}
+                        className="px-3.5 py-2.5 rounded-xl bg-[#0c1006] border border-white/[0.1] text-xs text-[#f7e4a8]"
+                      >
+                        {Object.entries(CATEGORY_MAP).map(([k, v]) => (
+                          <option key={k} value={k} className="bg-[#12160a]">
+                            {v.labelKm}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="submit"
+                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#c4963f] via-[#f4dc96] to-[#c4963f] text-[#12160a] text-xs font-bold cursor-pointer"
+                      >
+                        + បន្ថែមភ្ញៀវ
+                      </button>
+                    </div>
+                    {guestFormError && (
+                      <p role="alert" className="text-xs text-rose-300">
+                        {guestFormError}
+                      </p>
+                    )}
                   </form>
+
+                  {/* RSVP Scannable Filter Strip + Search */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { id: "all" as const, label: `ទាំងអស់ (${metrics.totalGuests})` },
+                      { id: "attending" as const, label: `✓ ចូលរួម (${metrics.guestAttending})` },
+                      { id: "declined" as const, label: `✕ មិនអាចចូលរួម (${metrics.guestDeclined})` },
+                      { id: "no_reply" as const, label: `○ មិនទាន់ឆ្លើយតប (${metrics.guestNoReply})` },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setRsvpFilter(f.id)}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          rsvpFilter === f.id
+                            ? "bg-[#242e16] border-[#cfa552]/55 text-[#f3dfa6]"
+                            : "bg-[#0c1006] border-white/[0.08] text-[#959e74] hover:text-white"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
 
                   <div className="relative">
                     <Search className="w-4 h-4 text-[#7c845b] absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -2233,129 +2671,188 @@ export default function AdminStudioDashboard() {
                   </div>
 
                   <div className="space-y-2.5">
-                    {filteredGuests.map((guest) => {
-                      const url = `${publicInviteUrl}?to=${encodeURIComponent(guest.name)}`;
-                      const msg = buildShareMessage(guest.name, url);
-                      const cat = CATEGORY_MAP[guest.category] || CATEGORY_MAP.other;
-                      return (
-                        <div
-                          key={guest.id}
-                          className="rounded-2xl bg-[#0c1006] border border-white/[0.07] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-[#d9b15a]/40 transition-all"
-                        >
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-khmer-serif text-sm font-bold text-[#f7e4a8]">{guest.name}</span>
-                              <span className={`text-[10px] px-2 py-0.5 rounded-full border ${cat.cls}`}>{cat.labelKm}</span>
+                    {filteredGuests.length === 0 ? (
+                      <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#0c1006]/60 p-8 text-center space-y-1.5">
+                        <p className="text-sm font-semibold text-[#dfd5b6]">
+                          {eventGuests.length === 0
+                            ? "មិនទាន់មានឈ្មោះភ្ញៀវសម្រាប់ធៀបការនេះទេ (No guests yet)"
+                            : "រកមិនឃើញភ្ញៀវត្រូវនឹងតម្រងទេ (No matching guests)"}
+                        </p>
+                        <p className="text-xs text-[#7c845b]">
+                          {eventGuests.length === 0
+                            ? "បញ្ចូលឈ្មោះភ្ញៀវខាងលើ ដើម្បីបង្កើតតំណភ្ជាប់អញ្ជើញផ្ទាល់ខ្លួន។"
+                            : "សូមសាកល្បងប្តូរពាក្យស្វែងរក ឬតម្រងស្ថានភាព។"}
+                        </p>
+                      </div>
+                    ) : (
+                      filteredGuests.map((guest) => {
+                        const url = `${publicInviteUrl}?to=${encodeURIComponent(guest.name)}`;
+                        const msg = buildShareMessage(guest.name, url);
+                        const cat = CATEGORY_MAP[guest.category] || CATEGORY_MAP.other;
+                        const rsvpInfo = getGuestRsvpStatus(guest.name);
+                        const isCopied = copiedKey === `gl-${guest.id}`;
+                        return (
+                          <div
+                            key={guest.id}
+                            className="rounded-2xl bg-[#0c1006] border border-white/[0.07] p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:border-white/[0.16] transition-all"
+                          >
+                            <div className="min-w-0 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-khmer-serif text-sm font-bold text-[#faf6ed] break-words">
+                                  {guest.name}
+                                </span>
+                                <span className={`text-[10px] px-2 py-0.5 rounded-full border ${cat.cls}`}>{cat.labelKm}</span>
+                                {/* Scannable RSVP Status Pill: Attending / Declined / No reply */}
+                                {rsvpInfo.status === "attending" ? (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full border bg-emerald-500/15 text-emerald-300 border-emerald-500/35 font-semibold">
+                                    ✓ ចូលរួម · {rsvpInfo.record?.guestsCount ?? 1} កៅអី
+                                  </span>
+                                ) : rsvpInfo.status === "declined" ? (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full border bg-rose-500/15 text-rose-300 border-rose-500/35 font-semibold">
+                                    ✕ មិនអាចចូលរួម (0 កៅអី)
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full border bg-white/[0.04] text-[#9fa778] border-white/[0.12] font-medium">
+                                    ○ មិនទាន់ឆ្លើយតប (No reply)
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => toggleGuestSent(guest.id)}
+                                  className={`text-[10px] px-2 py-0.5 rounded-full border cursor-pointer ${
+                                    guest.sent
+                                      ? "bg-sky-500/12 text-sky-300 border-sky-500/30"
+                                      : "bg-amber-500/12 text-amber-300 border-amber-500/30"
+                                  }`}
+                                >
+                                  {guest.sent ? "បានផ្ញើ Link" : "មិនទាន់ផ្ញើ"}
+                                </button>
+                              </div>
+                              <p className="font-mono text-[10px] text-[#7c845b] truncate">{url}</p>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                onClick={() => toggleGuestSent(guest.id)}
-                                className={`text-[10px] px-2 py-0.5 rounded-full border cursor-pointer ${
-                                  guest.sent
-                                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
-                                    : "bg-amber-500/15 text-amber-300 border-amber-500/35"
+                                onClick={() => copyText(url, `gl-${guest.id}`, `បានចម្លង Link របស់ ${guest.name}`)}
+                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                                  isCopied
+                                    ? "bg-emerald-500/20 border-emerald-400/45 text-emerald-200"
+                                    : "bg-[#222b15] hover:bg-[#2c381b] border-[#cfa552]/40 text-[#f3dfa6]"
                                 }`}
                               >
-                                {guest.sent ? "✓ បានផ្ញើរួច" : "○ មិនទាន់ផ្ញើ"}
+                                {isCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                <span>{isCopied ? "បានចម្លង!" : "Copy link"}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewGuest(guest.name);
+                                  setPhoneSkipGate(false);
+                                  if (window.innerWidth < 1280) {
+                                    setMobileViewMode("preview");
+                                  } else if (!showLivePhone) {
+                                    setReviewModalOpen(true);
+                                  }
+                                  notify(`កំពុងពិនិត្យធៀបការរបស់ ${guest.name}`);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#161d0d] hover:bg-[#202a13] border border-white/[0.1] text-[#d6cca8] text-[11px] font-medium cursor-pointer"
+                              >
+                                <Eye className="w-3 h-3" /> ពិនិត្យ
+                              </button>
+                              <a
+                                href={`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(msg)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => !guest.sent && toggleGuestSent(guest.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[11px] font-medium"
+                              >
+                                <Send className="w-3 h-3" /> Telegram
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => deleteGuest(guest)}
+                                className="p-1.5 rounded-lg bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 cursor-pointer"
+                                aria-label={`Delete ${guest.name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
-                            <p className="font-mono text-[10px] text-[#7c845b] truncate">{url}</p>
                           </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setPreviewGuest(guest.name);
-                                setPhoneSkipGate(false);
-                                if (!showLivePhone) setReviewModalOpen(true);
-                                notify(`កំពុងពិនិត្យធៀបការរបស់ ${guest.name}`);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-200 text-[11px] font-semibold cursor-pointer"
-                            >
-                              <Eye className="w-3 h-3" /> ពិនិត្យ
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => copyText(url, `gl-${guest.id}`, `បានចម្លង Link របស់ ${guest.name}`)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#d9b15a] text-[#12160a] text-[11px] font-bold cursor-pointer"
-                            >
-                              {copiedKey === `gl-${guest.id}` ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                              Copy
-                            </button>
-                            <a
-                              href={`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(msg)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => !guest.sent && toggleGuestSent(guest.id)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[11px] font-semibold"
-                            >
-                              <Send className="w-3 h-3" /> Telegram
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => deleteGuest(guest.id)}
-                              className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               )}
 
               {/* =========================================================
-                  SECTION 9: RSVPS & WISHES
+                  SECTION 9: RSVPS & WISHES (Confirmed Seats Separated from Replies)
                  ========================================================= */}
               {activeSection === "rsvps" && (
-                <div className="rounded-3xl border border-white/[0.08] bg-[#12170a]/95 p-6 sm:p-7 space-y-5">
-                  <h2 className="font-moul text-lg text-[#f7e4a8]">ការឆ្លើយតប RSVP និងពាក្យជូនពរពីភ្ញៀវ</h2>
+                <div className="rounded-3xl border border-white/[0.08] bg-[#14190d] p-5 sm:p-7 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-moul text-lg text-[#f3dfa6]">ការឆ្លើយតប RSVP និងពាក្យជូនពរពីភ្ញៀវ</h2>
+                    <span className="text-[11px] px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-[#9fa778]">
+                      ○ មិនទាន់ឆ្លើយតប៖ <strong className="text-[#faf6ed]">{metrics.guestNoReply}</strong> ភ្ញៀវ
+                    </span>
+                  </div>
 
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="rounded-2xl bg-emerald-950/35 border border-emerald-500/30 p-4">
-                      <p className="text-[11px] text-emerald-300">បញ្ជាក់ចូលរួម</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="rounded-2xl bg-emerald-950/30 border border-emerald-500/30 p-4">
+                      <p className="text-[11px] text-emerald-300">កៅអីបញ្ជាក់ (Confirmed Seats)</p>
+                      <p className="text-2xl font-bold text-emerald-100 mt-1">{metrics.confirmedSeats}</p>
+                    </div>
+                    <div className="rounded-2xl bg-[#0c1006] border border-white/[0.1] p-4">
+                      <p className="text-[11px] text-[#c7be98]">ការឆ្លើយតបសរុប (Replies)</p>
+                      <p className="text-2xl font-bold text-[#faf6ed] mt-1">{metrics.totalRsvps}</p>
+                    </div>
+                    <div className="rounded-2xl bg-emerald-950/20 border border-emerald-500/20 p-4">
+                      <p className="text-[11px] text-emerald-300">✓ ចូលរួម (Attending)</p>
                       <p className="text-2xl font-bold text-emerald-200 mt-1">{metrics.attendingCount}</p>
                     </div>
-                    <div className="rounded-2xl bg-amber-950/35 border border-amber-500/30 p-4">
-                      <p className="text-[11px] text-amber-300">ភ្ញៀវសរុប (នាក់)</p>
-                      <p className="text-2xl font-bold text-amber-200 mt-1">{metrics.confirmedHeads}</p>
-                    </div>
-                    <div className="rounded-2xl bg-rose-950/35 border border-rose-500/30 p-4">
-                      <p className="text-[11px] text-rose-300">មិនអាចចូលរួម</p>
+                    <div className="rounded-2xl bg-rose-950/30 border border-rose-500/30 p-4">
+                      <p className="text-[11px] text-rose-300">✕ មិនអាចចូលរួម (Declined)</p>
                       <p className="text-2xl font-bold text-rose-200 mt-1">{metrics.declinedCount}</p>
                     </div>
                   </div>
 
                   <div className="space-y-2.5">
                     {rsvps.length === 0 ? (
-                      <p className="text-center text-sm text-[#7c845b] py-10">មិនទាន់មានភ្ញៀវឆ្លើយតបនៅឡើយទេ</p>
+                      <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#0c1006]/60 p-8 text-center">
+                        <p className="text-sm font-semibold text-[#dfd5b6]">មិនទាន់មានការឆ្លើយតប RSVP នៅឡើយទេ</p>
+                        <p className="text-xs text-[#7c845b] mt-1">
+                          នៅពេលភ្ញៀវឆ្លើយតបតាមតំណភ្ជាប់ធៀបការ ព័ត៌មាននឹងបង្ហាញនៅទីនេះភ្លាមៗ។
+                        </p>
+                      </div>
                     ) : (
                       rsvps.map((r) => (
                         <div
                           key={r.id}
                           className="rounded-2xl bg-[#0c1006] border border-white/[0.07] p-4 flex items-start justify-between gap-3"
                         >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-bold text-[#f7e4a8]">{r.guestName}</span>
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-[#faf6ed] break-words">{r.guestName}</span>
                               <span
                                 className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                                   r.attending === "yes"
-                                    ? "bg-emerald-500/15 text-emerald-300"
-                                    : "bg-rose-500/15 text-rose-300"
+                                    ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                                    : "bg-rose-500/15 text-rose-300 border border-rose-500/30"
                                 }`}
                               >
-                                {r.attending === "yes" ? `ចូលរួម · ${r.guestsCount} នាក់` : "មិនអាចចូលរួម"}
+                                {r.attending === "yes"
+                                  ? `✓ ចូលរួម · ${r.guestsCount} កៅអី`
+                                  : "✕ មិនអាចចូលរួម (0 កៅអី)"}
                               </span>
                             </div>
-                            {r.wish && <p className="text-xs text-[#d6cca8] leading-relaxed">{r.wish}</p>}
+                            {r.wish && <p className="text-xs text-[#d6cca8] leading-relaxed break-words">{r.wish}</p>}
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleDeleteRsvp(r.id)}
-                            className="p-2 rounded-lg bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 cursor-pointer"
+                            onClick={() => handleDeleteRsvp(r)}
+                            className="p-2 rounded-lg bg-rose-950/50 hover:bg-rose-900/70 text-rose-300 cursor-pointer shrink-0"
+                            aria-label={`Delete RSVP from ${r.guestName}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -2564,40 +3061,41 @@ export default function AdminStudioDashboard() {
             </div>
 
             {/* =========================================================
-                RIGHT DOCKED IPHONE 16 PRO LIVE REVIEW STUDIO
+                RIGHT DOCKED SIDE-BY-SIDE IPHONE PREVIEW (ZERO OVERLAP AT 1280px+)
                ========================================================= */}
             {showLivePhone && (
-              <aside className="hidden xl:flex xl:col-span-4 flex-col items-center sticky top-20 space-y-3">
-                <div className="w-full max-w-[366px] flex items-center justify-between px-1">
+              <aside className="hidden xl:flex flex-col items-center sticky top-20 space-y-3 w-full">
+                <div className="w-full max-w-[340px] 2xl:max-w-[364px] flex items-center justify-between px-1">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    <span className="text-xs font-bold text-[#f7e4a8]">Live iPhone Preview</span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                    <span className="text-xs font-semibold text-[#faf6ed]">Live Phone Preview</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setPhoneSkipGate((v) => !v)}
-                      className="px-2.5 py-1 rounded-lg bg-[#161d0c] hover:bg-[#222c12] border border-[#d9b15a]/35 text-[10px] font-semibold text-[#e8d9a8] cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg bg-[#161d0d] hover:bg-[#222c14] border border-white/[0.1] text-[10px] font-medium text-[#e8e3d1] cursor-pointer"
                     >
                       {phoneSkipGate ? "មើលគម្រប" : "មើលខាងក្នុង"}
                     </button>
                     <button
                       type="button"
                       onClick={() => setReviewModalOpen(true)}
-                      className="p-1.5 rounded-lg bg-[#161d0c] hover:bg-[#222c12] border border-[#d9b15a]/35 text-[#d9b15a] cursor-pointer"
+                      className="p-1.5 rounded-lg bg-[#161d0d] hover:bg-[#222c14] border border-white/[0.1] text-[#cfa552] cursor-pointer"
                       title="Expand Full Review"
+                      aria-label="Expand Full Review"
                     >
                       <Monitor className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                {/* Titanium-Gold iPhone Frame */}
-                <div className="relative w-[366px] h-[710px] rounded-[48px] p-[11px] bg-gradient-to-b from-[#4a412a] via-[#1c1f12] to-[#342e1e] shadow-[0_36px_100px_rgba(0,0,0,0.8)] border border-[#d9b15a]/45">
-                  {/* Realistic iOS Status Bar + Dynamic Island */}
-                  <div className="absolute top-[16px] inset-x-[26px] z-40 flex items-center justify-between text-[10px] font-semibold text-white/85 pointer-events-none">
+                {/* Fitted Titanium-Gold iPhone Frame (fits strictly inside 340px / 364px column) */}
+                <div className="relative w-full max-w-[340px] 2xl:max-w-[364px] h-[660px] 2xl:h-[700px] rounded-[44px] p-[9px] bg-gradient-to-b from-[#3b3524] via-[#1c2013] to-[#2b261a] shadow-[0_28px_80px_rgba(0,0,0,0.65)] border border-white/[0.14]">
+                  {/* iOS Status Bar + Dynamic Island */}
+                  <div className="absolute top-[14px] inset-x-[24px] z-40 flex items-center justify-between text-[10px] font-semibold text-white/85 pointer-events-none">
                     <span>9:41</span>
-                    <div className="w-24 h-5 rounded-full bg-black shadow-inner" />
+                    <div className="w-20 h-4.5 rounded-full bg-black shadow-inner" />
                     <div className="flex items-center gap-1">
                       <Signal className="w-3 h-3" />
                       <Wifi className="w-3 h-3" />
@@ -2605,7 +3103,7 @@ export default function AdminStudioDashboard() {
                     </div>
                   </div>
 
-                  <div className="relative w-full h-full rounded-[38px] overflow-y-auto overflow-x-hidden bg-[#171c0c]">
+                  <div className="relative w-full h-full rounded-[35px] overflow-y-auto overflow-x-hidden bg-[#141a0d]">
                     <WeddingInvitationView
                       key={`${selectedSlug}-${themeSettings.preset}-${phoneSkipGate ? "open" : "gate"}`}
                       initialConfig={config}
@@ -2618,13 +3116,13 @@ export default function AdminStudioDashboard() {
                 </div>
 
                 {/* Quick Guest Name Tester Pill */}
-                <div className="w-full max-w-[366px] flex items-center gap-2 px-3 py-2 rounded-xl bg-[#12170a] border border-white/[0.08]">
-                  <span className="text-[10px] text-[#7c845b] shrink-0">ភ្ញៀវ៖</span>
+                <div className="w-full max-w-[340px] 2xl:max-w-[364px] flex items-center gap-2 px-3 py-2 rounded-xl bg-[#14190d] border border-white/[0.08]">
+                  <span className="text-[10px] text-[#8b946c] shrink-0">ភ្ញៀវ៖</span>
                   <input
                     type="text"
                     value={previewGuest}
                     onChange={(e) => setPreviewGuest(e.target.value)}
-                    className="flex-1 bg-transparent text-[11px] text-[#f7e4a8] focus:outline-none truncate"
+                    className="flex-1 bg-transparent text-[11px] text-[#faf6ed] focus:outline-none min-w-0 truncate"
                   />
                 </div>
               </aside>
@@ -2672,13 +3170,55 @@ export default function AdminStudioDashboard() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 12 }}
-            className="fixed bottom-6 right-6 z-50 px-5 py-3 rounded-2xl bg-[#18210d]/95 border border-[#d9b15a]/55 text-[#f7e4a8] text-xs font-semibold shadow-2xl backdrop-blur-md flex items-center gap-2"
+            className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-2xl border text-xs font-semibold shadow-2xl backdrop-blur-md flex items-center gap-2 ${
+              toast.ok
+                ? "bg-[#18210d]/95 border-[#d9b15a]/55 text-[#f7e4a8]"
+                : "bg-rose-950/95 border-rose-500/60 text-rose-100"
+            }`}
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>{toast}</span>
+            <CheckCircle2 className={`w-4 h-4 ${toast.ok ? "text-emerald-400" : "text-rose-400"}`} />
+            <span>{toast.text}</span>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* CONFIRMATION MODAL BEFORE DESTRUCTIVE ACTIONS */}
+      {confirmDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setConfirmDialog(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-rose-500/40 bg-[#151b0c] p-6 shadow-2xl space-y-4"
+          >
+            <h3 className="font-moul text-base text-[#f7e4a8]">{confirmDialog.title}</h3>
+            <p className="text-xs sm:text-sm text-[#d6cca8] leading-relaxed">{confirmDialog.description}</p>
+            <div className="pt-2 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDialog(null)}
+                className="px-4 py-2 rounded-xl bg-[#222a12] hover:bg-[#2c3618] text-xs font-semibold text-[#d6cca8] cursor-pointer"
+              >
+                បោះបង់ (Cancel)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const fn = confirmDialog.onConfirm;
+                  setConfirmDialog(null);
+                  await fn();
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-bold text-white cursor-pointer"
+              >
+                {confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* =========================================================
           COMMAND PALETTE (CTRL+K QUICK JUMP)
@@ -2849,12 +3389,23 @@ export default function AdminStudioDashboard() {
               <h3 className="font-moul text-base text-[#f7e4a8]">បង្កើតធៀបការថ្មី</h3>
               <button
                 type="button"
-                onClick={() => setNewModalOpen(false)}
+                onClick={() => {
+                  setCreateError(null);
+                  setNewModalOpen(false);
+                }}
                 className="p-1.5 rounded-lg bg-white/10 text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {createError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/45 bg-rose-950/60 px-3.5 py-2.5 text-xs text-rose-200"
+              >
+                {createError}
+              </div>
+            )}
             <div>
               <label className="block text-xs text-[#c7be98] mb-1">ឈ្មោះកូនកំលោះ (ខ្មែរ) *</label>
               <input

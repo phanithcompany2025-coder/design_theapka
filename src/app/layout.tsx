@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
+const siteUrl =
+  process.env.URL ||
+  process.env.DEPLOY_PRIME_URL ||
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  "http://localhost:3000";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("http://localhost:3000"),
+  metadataBase: new URL(siteUrl),
   title: "សិរីសួស្តីអាពាហ៍ពិពាហ៍ · Khmer Royal Digital E-Invitation",
   description: "ប្រព័ន្ធធៀបការឌីជីថល និងផ្ទាំងគ្រប់គ្រងភ្ញៀវ · Luxury Khmer Digital Wedding E-Invitation & Management Platform",
   openGraph: {
